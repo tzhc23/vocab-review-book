@@ -2,7 +2,7 @@ services:
   - type: web
     name: vocab-review-book
     runtime: docker
-    plan: starter
+    plan: free
     region: singapore
     healthCheckPath: /api/health
     autoDeploy: true
@@ -11,13 +11,15 @@ services:
         sync: false
       - key: APP_SECRET
         generateValue: true
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: CLOUD_STATE_ID
+        value: vocab_review_book_v1
       - key: DB_PATH
-        value: /data/vocab.db
+        value: /tmp/vocab.db
       - key: COOKIE_SECURE
         value: "1"
       - key: ONLINE_GRAMMAR_CHECK
         value: "1"
-    disk:
-      name: vocab-data
-      mountPath: /data
-      sizeGB: 1

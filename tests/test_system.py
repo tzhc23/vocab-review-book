@@ -17,6 +17,7 @@ if str(ROOT) not in sys.path:
 import app  # noqa: E402
 import dictionary  # noqa: E402
 import essay_grader  # noqa: E402
+from cloud_store import CloudStoreError, SupabaseStateStore  # noqa: E402
 from database import Database  # noqa: E402
 
 
@@ -366,6 +367,92 @@ class DatabaseTests(unittest.TestCase):
         self.assertTrue(self.db.delete_essay(essay["id"]))
         self.assertIsNone(self.db.get_essay(essay["id"]))
 
+    def test_cloud_state_export_and_import_roundtrip(self):
+        added, _ = self.db.add_words([("study", "study"), ("curious", "curious")], "2026-12-15")
+        self.db.save_lookup(added[0]["id"], {
+            "translation": "学习", "phonetic": "/ˈstʌdi/", "audioUrl": "",
+            "dictionary": {"translation": "学习", "meanings": [{"partOfSpeech": "verb", "definitions": [{"definition": "To learn."}]}]},
+            "forms": {"verb": [{"label": "过去式", "values": ["studied"]}]}, "lookupStatus": "ok", "lookedUpAt": "2026-12-15T00:00:00+00:00",
+        })
+        self.db.review_word(added[0]["id"], "good", "2026-12-15")
+        grade = {"wordCount": 126, "score": 11.5, "score1065": 81.7, "band": {"label": "良好"}, "correctedText": "C", "revisedText": "R"}
+        self.db.save_essay("2026-12-15", "Reading", "Essay body", grade)
+
+        snapshot = self.db.export_cloud_state()
+        self.assertEqual(snapshot["format"], "vocab-review-book/cloud-v1")
+        self.assertEqual(len(snapshot["words"]), 2)
+        self.assertEqual(len(snapshot["reviews"]), 1)
+        self.assertEqual(len(snapshot["essays"]), 1)
+
+        restored_path = Path(self.temp.name) / "restored.db"
+        restored = Database(restored_path)
+        counts = restored.import_cloud_state(snapshot)
+        self.assertEqual(counts, {"words": 2, "reviews": 1, "essays": 1})
+        self.assertEqual(restored.get_word(added[0]["id"])["meaning"], "学习")
+        self.assertEqual(restored.get_essay_by_date("2026-12-15")["revisedText"], "R")
+        self.assertEqual(restored.stats("2026-12-15")["essayTotal"], 1)
+        exported_again = restored.export_cloud_state()
+        self.assertEqual(len(exported_again["words"]), 2)
+        self.assertEqual(len(exported_again["reviews"]), 1)
+        self.assertEqual(len(exported_again["essays"]), 1)
+
+        # Importing an empty valid snapshot clears the local cache.
+        empty = {"format": "vocab-review-book/cloud-v1", "words": [], "reviews": [], "essays": []}
+        self.assertEqual(restored.import_cloud_state(empty), {"words": 0, "reviews": 0, "essays": 0})
+        self.assertEqual(restored.stats("2026-12-15")["total"], 0)
+
+
+class CloudStoreTests(unittest.TestCase):
+    class FakeResponse:
+        def __init__(self, status=200, payload=None):
+            self.status = status
+            self._raw = json.dumps(payload if payload is not None else {}).encode("utf-8")
+
+        def read(self, *_args):
+            return self._raw
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+    def test_load_reads_single_state_row(self):
+        store = SupabaseStateStore("https://demo.supabase.co", "sb_publishable_test", "vocab_review_book_v1")
+        response = self.FakeResponse(200, [{"payload": {"format": "vocab-review-book/cloud-v1", "words": []}, "updated_at": "now"}])
+        with mock.patch("urllib.request.urlopen", return_value=response) as mocked:
+            state = store.load()
+        self.assertEqual(state["format"], "vocab-review-book/cloud-v1")
+        request = mocked.call_args.args[0]
+        self.assertIn("vocab_cloud_state", request.full_url)
+        self.assertIn("id=eq.vocab_review_book_v1", request.full_url)
+        self.assertEqual(request.headers["Apikey"], "sb_publishable_test")
+        self.assertEqual(request.headers["Authorization"], "Bearer sb_publishable_test")
+
+    def test_save_uses_postgrest_upsert(self):
+        store = SupabaseStateStore("https://demo.supabase.co", "sb_publishable_test")
+        state = {"format": "vocab-review-book/cloud-v1", "words": [], "reviews": [], "essays": []}
+        with mock.patch("urllib.request.urlopen", return_value=self.FakeResponse(201, {})) as mocked:
+            store.save(state)
+        request = mocked.call_args.args[0]
+        self.assertEqual(request.method, "POST")
+        self.assertIn("on_conflict=id", request.full_url)
+        self.assertIn("resolution=merge-duplicates", request.headers["Prefer"])
+        body = json.loads(request.data.decode("utf-8"))
+        self.assertEqual(body[0]["id"], "vocab_review_book_v1")
+        self.assertEqual(body[0]["payload"]["format"], "vocab-review-book/cloud-v1")
+
+    def test_missing_table_gives_actionable_error(self):
+        store = SupabaseStateStore("https://demo.supabase.co", "sb_publishable_test")
+        error = urllib.error.HTTPError(
+            "https://demo.supabase.co/rest/v1/vocab_cloud_state", 404, "Not Found", {}, None
+        )
+        error.read = lambda: json.dumps({"code": "PGRST205", "message": "Could not find the table"}).encode("utf-8")
+        with mock.patch("urllib.request.urlopen", side_effect=error):
+            with self.assertRaises(CloudStoreError) as raised:
+                store.load()
+        self.assertIn("supabase-setup.sql", str(raised.exception))
+
 
 class ServerTests(unittest.TestCase):
     @classmethod
@@ -681,6 +768,100 @@ class ServerTests(unittest.TestCase):
         status, payload, _, headers = self.request("POST", "/api/auth/logout", cookie=cookie)
         self.assertEqual(status, 200)
         self.assertIn("Max-Age=0", headers.get("Set-Cookie", ""))
+
+
+class CloudServerTests(unittest.TestCase):
+    class FakeCloudStore:
+        def __init__(self):
+            self.saved = []
+
+        def load(self):
+            return None
+
+        def save(self, state):
+            self.saved.append(state)
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.cloud = cls.FakeCloudStore()
+        cls.server = app.create_server(
+            "127.0.0.1",
+            0,
+            db_path=Path(cls.temp.name) / "cloud-server.db",
+            password="cloud-pass",
+            secret="cloud-test-secret",
+            static_dir=ROOT / "static",
+            cloud_store=cls.cloud,
+        )
+        cls.port = cls.server.server_address[1]
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=5)
+        cls.temp.cleanup()
+
+    def request(self, method, path, body=None, cookie=None):
+        headers = {"Accept": "application/json"}
+        raw_body = None
+        if body is not None:
+            raw_body = json.dumps(body).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        if cookie:
+            headers["Cookie"] = cookie
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}{path}", data=raw_body, method=method, headers=headers
+        )
+        try:
+            response = urllib.request.urlopen(req, timeout=8)
+        except urllib.error.HTTPError as exc:
+            response = exc
+        raw = response.read()
+        response.close()
+        payload = json.loads(raw.decode("utf-8")) if raw else {}
+        return response.status, payload, response.headers
+
+    def test_mutations_trigger_cloud_snapshots(self):
+        status, payload, headers = self.request("POST", "/api/auth/login", {"password": "cloud-pass"})
+        self.assertEqual(status, 200)
+        cookie = headers["Set-Cookie"].split(";", 1)[0]
+
+        status, health, _ = self.request("GET", "/api/health")
+        self.assertEqual(status, 200)
+        self.assertEqual(health["storage"], "supabase")
+        self.assertTrue(health["cloudSync"]["enabled"])
+
+        before = len(self.cloud.saved)
+        status, added, _ = self.request(
+            "POST", "/api/words",
+            {"text": "cloudword", "entryDate": "2026-12-15", "today": "2026-12-15"},
+            cookie=cookie,
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(len(self.cloud.saved), before + 1)
+        self.assertEqual(self.cloud.saved[-1]["words"][0]["word"], "cloudword")
+
+        status, essay, _ = self.request(
+            "POST", "/api/essays",
+            {
+                "entryDate": "2026-12-15", "title": "Cloud Essay",
+                "content": "In my opinion, cloud storage is useful. For example, it keeps data safe. In conclusion, it is important.",
+                "online": False,
+            },
+            cookie=cookie,
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(self.cloud.saved[-1]["essays"][0]["title"], "Cloud Essay")
+
+        word_id = added["words"][0]["id"]
+        status, deleted, _ = self.request("DELETE", f"/api/words/{word_id}", cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.cloud.saved[-1]["words"], [])
+        self.assertEqual(len(self.cloud.saved[-1]["essays"]), 1)
 
 
 if __name__ == "__main__":

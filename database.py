@@ -734,6 +734,75 @@ class Database:
             )
         return "\ufeff" + buffer.getvalue()
 
+    def export_cloud_state(self) -> dict[str, Any]:
+        """Return raw SQLite rows for a complete cloud snapshot."""
+        with self._connect() as conn:
+            words = [dict(row) for row in conn.execute("SELECT * FROM words ORDER BY id").fetchall()]
+            reviews = [dict(row) for row in conn.execute("SELECT * FROM reviews ORDER BY id").fetchall()]
+            essays = [dict(row) for row in conn.execute("SELECT * FROM essays ORDER BY id").fetchall()]
+        return {
+            "format": "vocab-review-book/cloud-v1",
+            "exportedAt": utc_now(),
+            "words": words,
+            "reviews": reviews,
+            "essays": essays,
+        }
+
+    def import_cloud_state(self, state: dict[str, Any]) -> dict[str, int]:
+        """Replace the local SQLite cache with a cloud snapshot after startup."""
+        if not isinstance(state, dict) or not str(state.get("format") or "").startswith("vocab-review-book/cloud"):
+            raise ValueError("云端数据结构无效")
+        words = state.get("words") if isinstance(state.get("words"), list) else []
+        reviews = state.get("reviews") if isinstance(state.get("reviews"), list) else []
+        essays = state.get("essays") if isinstance(state.get("essays"), list) else []
+
+        word_columns = [
+            "id", "word", "normalized_word", "entry_date", "meaning", "phonetic", "audio_url",
+            "dictionary_json", "forms_json", "forms_extra", "mastery", "review_count",
+            "last_reviewed_at", "next_review_at", "lookup_status", "looked_up_at", "created_at", "updated_at",
+        ]
+        review_columns = [
+            "id", "word_id", "rating", "reviewed_on", "reviewed_at", "previous_mastery",
+            "new_mastery", "next_review_at",
+        ]
+        essay_columns = [
+            "id", "entry_date", "title", "content", "word_count", "score", "score_1065",
+            "band_json", "feedback_json", "corrected_text", "revised_text", "created_at", "updated_at",
+        ]
+        json_columns = {"dictionary_json", "forms_json", "band_json", "feedback_json"}
+
+        def insert_rows(conn: sqlite3.Connection, table: str, columns: list[str], rows: list[Any]) -> int:
+            inserted = 0
+            sql = f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})"
+            for row in rows:
+                if not isinstance(row, dict):
+                    continue
+                values: list[Any] = []
+                for column in columns:
+                    value = row.get(column)
+                    if column in json_columns and value is not None and not isinstance(value, str):
+                        value = json.dumps(value, ensure_ascii=False)
+                    values.append(value)
+                conn.execute(sql, values)
+                inserted += 1
+            return inserted
+
+        with self._connect() as conn:
+            with conn:
+                conn.execute("DELETE FROM reviews")
+                conn.execute("DELETE FROM essays")
+                conn.execute("DELETE FROM words")
+                word_count = insert_rows(conn, "words", word_columns, words)
+                review_count = insert_rows(conn, "reviews", review_columns, reviews)
+                essay_count = insert_rows(conn, "essays", essay_columns, essays)
+                for table in ("words", "reviews", "essays"):
+                    row = conn.execute(f"SELECT COALESCE(MAX(id), 0) AS max_id FROM {table}").fetchone()
+                    max_id = int(row["max_id"] or 0)
+                    conn.execute("DELETE FROM sqlite_sequence WHERE name = ?", (table,))
+                    if max_id:
+                        conn.execute("INSERT INTO sqlite_sequence(name, seq) VALUES (?, ?)", (table, max_id))
+        return {"words": word_count, "reviews": review_count, "essays": essay_count}
+
     def export_json(self) -> dict[str, Any]:
         with self._connect() as conn:
             words = [self._serialize(row) for row in conn.execute("SELECT * FROM words ORDER BY id").fetchall()]

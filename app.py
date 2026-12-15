@@ -26,12 +26,13 @@ from typing import Any, Callable
 import database
 import dictionary
 import essay_grader
+from cloud_store import SupabaseStateStore
 from database import Database, utc_now, validate_date
 
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 COOKIE_NAME = "vocab_session"
 SESSION_MAX_AGE = 30 * 24 * 60 * 60
 MAX_BODY_BYTES = 1_000_000
@@ -75,6 +76,7 @@ class AppContext:
         password: str,
         secret: str,
         static_dir: Path,
+        cloud_store: SupabaseStateStore | None = None,
         login_limit: int = 10,
         login_window: int = 300,
     ):
@@ -83,10 +85,32 @@ class AppContext:
         self.auth_required = bool(password)
         self.secret = secret
         self.static_dir = static_dir
+        self.cloud_store = cloud_store
+        self.cloud_last_error = ""
         self.login_limit = login_limit
         self.login_window = login_window
         self._login_attempts: dict[str, deque[float]] = defaultdict(deque)
         self._login_lock = threading.Lock()
+        self._cloud_lock = threading.Lock()
+
+    def sync_cloud(self) -> bool:
+        if not self.cloud_store:
+            return True
+        with self._cloud_lock:
+            try:
+                self.cloud_store.save(self.db.export_cloud_state())
+                self.cloud_last_error = ""
+                return True
+            except Exception as exc:
+                self.cloud_last_error = str(exc)
+                print(f"[cloud-sync] {exc}", file=sys.stderr)
+                return False
+
+    def cloud_status(self) -> dict[str, Any]:
+        return {
+            "enabled": bool(self.cloud_store),
+            "lastError": self.cloud_last_error or None,
+        }
 
     def make_session(self) -> str:
         expires = int(time.time()) + SESSION_MAX_AGE
@@ -360,6 +384,8 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                         "status": "ok" if healthy else "error",
                         "version": APP_VERSION,
                         "authRequired": ctx.auth_required,
+                        "storage": "supabase" if ctx.cloud_store else "sqlite",
+                        "cloudSync": ctx.cloud_status(),
                         "time": utc_now(),
                     },
                     head_only=head_only,
@@ -520,6 +546,8 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                 added, duplicates = ctx.db.add_words(entries, validate_date(entry_date, "录入日期"))
                 # Re-serialize with the browser's local "today" so due flags are consistent.
                 added = ctx.db.get_words_by_ids([w["id"] for w in added], validate_date(today, "今日日期"))
+                if added:
+                    ctx.sync_cloud()
                 self._send_json(
                     201,
                     {
@@ -540,6 +568,7 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                 online = _as_bool(body.get("online", True))
                 grade = essay_grader.grade_essay(title, content, online=online)
                 essay, created = ctx.db.save_essay(entry_date, title, content, grade)
+                ctx.sync_cloud()
                 essay["updatedExisting"] = not created
                 self._send_json(201 if created else 200, essay)
                 return
@@ -559,6 +588,8 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                 if updated and self._query(query, "today"):
                     client_today = validate_date(self._query(query, "today"), "今日日期")
                     updated["isDue"] = updated["nextReviewAt"] <= client_today
+                if updated:
+                    ctx.sync_cloud()
                 self._send_json(200, updated)
                 return
 
@@ -571,6 +602,7 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                 updated = ctx.db.review_word(word_id, rating, validate_date(today, "复习日期"))
                 if not updated:
                     raise ApiError(404, "这个单词不存在", "word_not_found")
+                ctx.sync_cloud()
                 self._send_json(200, updated)
                 return
 
@@ -590,6 +622,7 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
             if self._query(query, "today"):
                 client_today = validate_date(self._query(query, "today"), "今日日期")
                 updated["isDue"] = updated["nextReviewAt"] <= client_today
+            ctx.sync_cloud()
             self._send_json(200, updated)
 
         def _handle_put(self) -> None:
@@ -610,6 +643,7 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
             updated = ctx.db.update_essay(essay_id, entry_date, title, content, grade)
             if not updated:
                 raise ApiError(404, "这篇作文不存在", "essay_not_found")
+            ctx.sync_cloud()
             updated["updatedExisting"] = True
             self._send_json(200, updated)
 
@@ -625,6 +659,7 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
                 essay_id = int(essay_match.group(1))
                 if not ctx.db.delete_essay(essay_id):
                     raise ApiError(404, "这篇作文不存在", "essay_not_found")
+                ctx.sync_cloud()
                 self._send_json(200, {"deleted": True, "id": essay_id})
                 return
             word_match = re.fullmatch(r"/api/words/(\d+)", path)
@@ -633,6 +668,7 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
             word_id = int(word_match.group(1))
             if not ctx.db.delete_word(word_id):
                 raise ApiError(404, "这个单词不存在", "word_not_found")
+            ctx.sync_cloud()
             self._send_json(200, {"deleted": True, "id": word_id})
 
         # ------------------------------------------------------------------
@@ -691,6 +727,10 @@ def create_server(
     password: str | None = None,
     secret: str | None = None,
     static_dir: str | Path | None = None,
+    cloud_store: SupabaseStateStore | None = None,
+    supabase_url: str | None = None,
+    supabase_key: str | None = None,
+    cloud_state_id: str | None = None,
 ) -> VocabHTTPServer:
     db_file = Path(db_path) if db_path else BASE_DIR / "data" / "vocab.db"
     app_password = os.environ.get("APP_PASSWORD", "") if password is None else password
@@ -705,11 +745,35 @@ def create_server(
             app_secret = secrets.token_hex(32)
     else:
         app_secret = secret
+    database = Database(db_file)
+    configured_cloud_url = (supabase_url if supabase_url is not None else os.environ.get("SUPABASE_URL", "")).strip()
+    configured_cloud_key = (supabase_key if supabase_key is not None else os.environ.get("SUPABASE_ANON_KEY", "")).strip()
+    configured_state_id = (cloud_state_id if cloud_state_id is not None else os.environ.get("CLOUD_STATE_ID", "vocab_review_book_v1")).strip()
+    if cloud_store is None and configured_cloud_url and configured_cloud_key:
+        try:
+            cloud_store = SupabaseStateStore(configured_cloud_url, configured_cloud_key, configured_state_id)
+        except ValueError as exc:
+            print(f"[cloud] Supabase 配置无效，继续使用本地 SQLite：{exc}", file=sys.stderr)
+            cloud_store = None
+    if cloud_store is not None:
+        try:
+            cloud_state = cloud_store.load()
+            if cloud_state:
+                restored = database.import_cloud_state(cloud_state)
+                print(
+                    f"[cloud] 已从 Supabase 恢复：单词 {restored['words']}、复习 {restored['reviews']}、作文 {restored['essays']}",
+                    flush=True,
+                )
+            else:
+                print("[cloud] Supabase 已连接，暂无历史数据", flush=True)
+        except Exception as exc:
+            print(f"[cloud] 启动恢复失败，先使用本地 SQLite：{exc}", file=sys.stderr)
     ctx = AppContext(
-        db=Database(db_file),
+        db=database,
         password=app_password,
         secret=app_secret,
         static_dir=Path(static_dir) if static_dir else STATIC_DIR,
+        cloud_store=cloud_store,
     )
     server = VocabHTTPServer((host, int(port)), make_handler(ctx))
     server.app_context = ctx  # type: ignore[attr-defined]
@@ -730,6 +794,7 @@ def main() -> None:
     print(f"本地访问: http://127.0.0.1:{port}")
     print(f"数据库:   {Path(db_path).resolve()}")
     print("访问保护: " + ("已开启（APP_PASSWORD）" if password else "未开启（本地/演示模式）"))
+    print("云端同步: " + ("Supabase 已启用" if getattr(server, "app_context", None) and server.app_context.cloud_store else "未配置（仅本地 SQLite）"))
     if host == "0.0.0.0" and not password:
         print("提示: 绑定到 0.0.0.0 且未设置 APP_PASSWORD，部署到公网前请务必设置 APP_PASSWORD。")
     try:

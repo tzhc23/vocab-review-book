@@ -8,7 +8,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY app.py database.py dictionary.py essay_grader.py docker_entrypoint.py ./
+COPY app.py database.py dictionary.py essay_grader.py cloud_store.py docker_entrypoint.py ./
 COPY static ./static
 
 RUN mkdir -p /data && chown 10001:10001 /data

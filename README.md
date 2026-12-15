@@ -5,7 +5,7 @@
 ## 功能清单
 
 - **每日收词**：每行一个单词或短语，也支持逗号、分号分隔；同一天的内容自动按录入日期汇总。支持 `take care of` 这类短语。
-- **SQLite 数据库**：词条、个人笔记、词形、掌握程度、每次复习记录都持久化保存，默认位于 `data/vocab.db`。
+- **本地 SQLite + Supabase 云同步**：本地使用 SQLite 保证查询速度；配置 Supabase 后，每次修改都会同步到云端，容器重启时自动恢复。默认本地数据库位于 `data/vocab.db`。
 - **在线词典补全**：
   - 音标、英文释义、近反义词、英音/美音音频：Free Dictionary API（Wiktionary 数据）
   - 带中文翻译的真实例句：Tatoeba
@@ -17,7 +17,7 @@
 - **每日英语议论文**：每天保存一篇作文题目和正文；按四级写作 15 分制（折算 106.5 分）从切题与内容、结构与连贯、词汇与表达、语法与规范四个维度评分，输出分项得分、问题清单、提分建议、语法纠错稿和表达润色稿；按日期形成作文档案，并支持导出作文 CSV。
 - **数据导出**：一键导出 CSV（Excel 可直接打开）和完整 JSON 备份。
 - **公网访问保护**：设置 `APP_PASSWORD` 后，所有词库与作文接口都需要登录；密码使用 HMAC 签名会话 Cookie，登录失败有限流。
-- **永久固定网址部署**：`render.yaml` 会创建固定 HTTPS 域名 + 1 GB 持久磁盘；也可用 Docker 部署到自己的服务器并绑定固定域名。
+- **免费永久固定网址部署**：`render.yaml` 使用 Render 免费 Web 实例 + Supabase 云数据库，不需要购买持久磁盘，固定网址为 `https://服务名.onrender.com`。
 - **响应式界面**：电脑端侧边栏 + 手机端底部导航，手机也能录入和复习。
 
 ## 目录结构
@@ -28,6 +28,8 @@ vocab-review-book/
 ├── database.py            # SQLite 数据层与复习算法
 ├── dictionary.py          # 在线词典、例句、翻译、词形推导
 ├── essay_grader.py        # 四级议论文评分、语法纠错与润色
+├── cloud_store.py         # Supabase REST 云同步
+├── supabase-setup.sql     # Supabase 数据表初始化脚本
 ├── docker_entrypoint.py   # 容器启动时修正持久卷权限并降权运行
 ├── static/
 │   ├── index.html         # 页面结构
@@ -80,25 +82,29 @@ APP_PASSWORD='你的访问密码' APP_SECRET='一段随机长字符串' python3 
 
 > 网站本身已支持公网部署，但需要你自己的托管平台账号才能获得真实公网域名。下面两种方式任选其一。
 
-### 方式 A：Render Blueprint（推荐，最省事）
+### 方式 A：Render 免费固定网址 + Supabase 云数据库（推荐）
 
 仓库已包含 `render.yaml`，会创建：
 
-- Docker Web 服务
-- 1 GB 持久磁盘挂载到 `/data`
-- `DB_PATH=/data/vocab.db`，重启或重新部署后数据仍在
+- Render **Free Web 实例**（无需持久磁盘，无需绑定银行卡）
+- 固定 HTTPS 域名：`https://你的服务名.onrender.com`
+- Docker Web 服务，自动从 GitHub 部署
 - `APP_SECRET` 自动生成
-- `COOKIE_SECURE=1`，配合 Render 的 HTTPS
+- 数据保存到 Supabase 免费云数据库；Render 重启或重新部署后自动恢复
 
 步骤：
 
-1. 把 `vocab-review-book` 目录上传到一个 GitHub 仓库。
-2. 登录 [Render](https://render.com/)，点击 **New → Blueprint**，选择该仓库。
-3. Render 读取 `render.yaml` 后，在环境变量中填写 **`APP_PASSWORD`**（必须设置为你自己的强密码）。
-4. 点击 **Apply**，等待构建完成。
-5. 打开 Render 提供的 `https://你的服务名.onrender.com`，输入刚才的访问密码即可。
+1. 在 Supabase 创建免费项目，在 SQL Editor 中运行 `supabase-setup.sql`。
+2. 在 Supabase **Project Settings → API** 获取 `Project URL` 和 `Publishable/Anon Key`。
+3. 把项目上传到 GitHub 仓库。
+4. 登录 [Render Dashboard](https://dashboard.render.com/)，点击 **New → Blueprint**，选择仓库。
+5. 填写环境变量：
+   - `APP_PASSWORD`：网站访问密码
+   - `SUPABASE_URL`：Supabase Project URL
+   - `SUPABASE_ANON_KEY`：Supabase Publishable/Anon Key
+6. 点击 **Apply / Deploy**，等待状态变为 Live，即可获得固定网址。
 
-说明：`render.yaml` 使用 `plan: starter`，因为 Render 的免费实例不提供持久磁盘；持久磁盘需要付费实例。若只是临时体验、可以接受重新部署后数据丢失，可把 `render.yaml` 中的 `plan` 改为 `free` 并删除 `disk` 段，同时把 `DB_PATH` 改为 `/tmp/vocab.db`。
+说明：Render 免费实例闲置约 15 分钟后会休眠，首次访问需要等待约 30–60 秒唤醒；数据始终保存在 Supabase，不会因实例休眠或重新部署丢失。Supabase 免费项目若长期不访问可能暂停，可在控制台点击 Restore project 恢复。
 
 ### 方式 B：任意云服务器 / VPS + Docker
 
@@ -139,8 +145,9 @@ docker compose up -d --build
 - `tatoeba.org`
 - `api.mymemory.translated.net`
 - `api.languagetool.org`（作文在线语法检查；不可用时自动回退到本机规则）
+- `*.supabase.co`（云数据库同步）
 
-数据库保存在 Docker 命名卷 `vocab-data` 的 `/data/vocab.db` 中。备份可执行：
+本地 SQLite 数据库保存在 Docker 命名卷 `vocab-data` 的 `/data/vocab.db` 中；如果同时配置了 Supabase 环境变量，则每次修改也会同步到云端，容器重建后可自动恢复。备份可执行：
 
 ```bash
 docker compose cp vocab-review-book:/data/vocab.db ./vocab-backup.db
@@ -154,17 +161,22 @@ docker compose cp vocab-review-book:/data/vocab.db ./vocab-backup.db
 | `APP_SECRET` | 根据密码派生 | 会话 Cookie 的 HMAC 密钥。公网部署建议单独设置 32 位以上随机字符串。 |
 | `HOST` | `0.0.0.0` | 监听地址。 |
 | `PORT` | `8000` | 服务端口，Render/Railway 等平台会自动注入。 |
-| `DB_PATH` | `./data/vocab.db` | SQLite 文件路径。容器/云平台请放在持久磁盘上。 |
+| `DB_PATH` | `./data/vocab.db` | 本地 SQLite 缓存路径。Render 免费实例使用 `/tmp/vocab.db`。 |
+| `SUPABASE_URL` | 空 | Supabase 项目 URL，例如 `https://xxxx.supabase.co`。设置后启用云同步。 |
+| `SUPABASE_ANON_KEY` | 空 | Supabase Publishable / Anon Key（不要使用 `service_role`）。 |
+| `CLOUD_STATE_ID` | `vocab_review_book_v1` | 个人云端状态记录 ID，与 SQL 策略中的 ID 保持一致。 |
 | `COOKIE_SECURE` | 空 | 设为 `1` 时 Cookie 仅通过 HTTPS 发送。Render 蓝图已设置；本机 HTTP 保持为空。 |
 | `ONLINE_GRAMMAR_CHECK` | `1` | 设为 `1` 时使用 LanguageTool 在线检查作文语法；设为 `0` 只用本机规则。在线接口不可用时也会自动回退。 |
 
 ## 四、数据与备份
 
 - 每次录入、修改笔记、补充变形、刷新在线词典、复习评分都会立即写入 SQLite。
+- 配置 `SUPABASE_URL` 和 `SUPABASE_ANON_KEY` 后，每次修改还会把完整快照同步到 Supabase 的 `vocab_cloud_state` 表；服务重启时先从云端恢复。
+- 首次使用 Supabase 时，需要在 SQL Editor 中运行项目根目录的 `supabase-setup.sql`。
 - 网页顶部/侧边栏的 **导出词库 CSV** 可导出可用 Excel 打开的词库。
 - 单词库页的 **备份 JSON** 导出完整结构化数据，包含词条与复习记录。
 - 作文及其评分报告、纠错稿、润色稿同样保存在 SQLite 中；JSON 备份包含 `words`、`reviews` 和 `essays`。
-- 公网部署时不要删除平台上的持久磁盘，否则数据库会丢失。
+- 若使用 Render 免费实例，请不要删除或暂停 Supabase 项目；长期未使用可先在 Supabase 控制台恢复项目。
 - 项目没有内置多用户协作；它是个人复习册，所有持有同一访问密码的人看到的是同一个词库。若要给多人使用，建议每人部署一份。
 
 ## 五、在线数据来源与注意事项
@@ -207,7 +219,7 @@ python -m unittest discover -s tests -v
 node --check static/app.js   # 如果本机安装了 Node.js
 ```
 
-测试覆盖：批量解析、词形推导、词典响应整理、SQLite 持久化、筛选、复习间隔、四级作文评分与纠错、作文档案、CSV/JSON 导出、登录保护、接口主流程和跨站修改拦截。
+测试覆盖：批量解析、词形推导、词典响应整理、SQLite 持久化、Supabase 云同步序列化、筛选、复习间隔、四级作文评分与纠错、作文档案、CSV/JSON 导出、登录保护、接口主流程和跨站修改拦截。
 
 ## 九、复习算法简介
 
@@ -229,7 +241,7 @@ A：单词已经成功保存，只是服务器当时无法访问某个在线接�
 A：优先播放词典提供的英音/美音 MP3；若音频加载失败，会回退到浏览器自带的英文语音合成。部分手机浏览器要求先点击页面后才能播放声音。
 
 **Q：Render 免费实例可以用吗？**  
-A：可以运行网站，但免费实例不提供持久磁盘，重新部署/休眠重建后 SQLite 文件可能丢失。需要长期保存请使用带持久磁盘的实例或自己的 VPS。
+A：可以。网站使用 Supabase 保存数据，Render 免费实例只负责运行服务；实例休眠或重建后会从 Supabase 自动恢复数据。
 
 **Q：可以直接用 `python app.py` 放到公网吗？**  
 A：它监听 `0.0.0.0`，在放行端口的服务器上可以直接访问，但正式公网环境请放在 HTTPS 反向代理之后，并设置 `APP_PASSWORD`、`APP_SECRET`。
