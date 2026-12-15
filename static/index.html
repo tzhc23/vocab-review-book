@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="词笺：每天收词、联网补全例句与发音、按遗忘曲线复习的期末单词复习册。">
+  <meta name="theme-color" content="#203047">
+  <title>词笺 · 期末单词复习册</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <svg class="svg-sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/><path d="M8 7h8M8 11h6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3-1.7 4.6L6 9.3l4.3 1.7L12 16l1.7-5L18 9.3l-4.3-1.7L12 3Z"/><path d="m19 15-.8 2.2L16 18l2.2.8L19 21l.8-2.2L22 18l-2.2-.8L19 15ZM5 14l-.7 1.8-1.8.7 1.8.7L5 19l.7-1.8 1.8-.7-1.8-.7L5 14Z"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M16 3v4M8 3v4M3 10h18"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 19h16"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 22c4 0 7-2.8 7-7 0-3.2-1.8-5.2-4.2-6.7.4 2-.5 3.4-1.8 4.2.1-4.3-1.8-7.5-4-10.5-.2 3.1-2 5-3.4 7.2A7.5 7.5 0 0 0 5 15c0 4.2 3 7 7 7Z"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l2-2a5 5 0 0 0-7-7l-1.2 1.2"/><path d="M14 11a5 5 0 0 0-7.5-.5l-2 2a5 5 0 0 0 7 7l1.2-1.2"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4L16.5 3.5Z"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="m3 3 18 18M10.6 5.1A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a17.7 17.7 0 0 1-3 4M6.3 6.4C3.6 8.3 2 12 2 12s3.5 7 10 7c1.5 0 2.9-.4 4.1-.9M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+    <symbol id="i-headphones" viewBox="0 0 24 24"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><path d="M4 14h3v6H5a1 1 0 0 1-1-1v-5ZM20 14h-3v6h2a1 1 0 0 0 1-1v-5Z"/></symbol>
+    <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.7 2.7L16.5 9"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.1"/></symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6"/></symbol>
+  </svg>
+
+  <div id="loginScreen" class="login-screen hidden">
+    <div class="login-decoration" aria-hidden="true">
+      <div class="deco-card deco-card-a"><span>Aa</span><small>vocabulary</small></div>
+      <div class="deco-card deco-card-b"><span>记</span><small>每天一点，期末从容</small></div>
+      <div class="deco-line"></div>
+    </div>
+    <section class="login-card" aria-labelledby="loginTitle">
+      <div class="brand brand-login">
+        <span class="brand-mark">词</span>
+        <span class="brand-copy"><strong>词笺</strong><small>VOCAB NOTES</small></span>
+      </div>
+      <p class="eyebrow">PRIVATE REVIEW BOOK</p>
+      <h1 id="loginTitle">欢迎回到你的<br>单词复习册</h1>
+      <p class="login-lead">这个复习册已开启访问保护。输入访问密码，继续今天的收词与复习。</p>
+      <form id="loginForm" novalidate>
+        <label for="loginPassword">访问密码</label>
+        <div class="password-field">
+          <input id="loginPassword" name="password" type="password" autocomplete="current-password" placeholder="请输入访问密码" required>
+          <button id="togglePasswordBtn" class="password-toggle" type="button" aria-label="显示密码" title="显示密码"><svg class="icon"><use href="#i-eye"></use></svg></button>
+        </div>
+        <p id="loginError" class="form-error hidden" role="alert"></p>
+        <button id="loginSubmitBtn" class="btn btn-primary btn-block btn-large" type="submit">
+          <span>进入复习册</span><svg class="icon"><use href="#i-arrow"></use></svg>
+        </button>
+      </form>
+      <p class="login-footnote"><svg class="icon"><use href="#i-info"></use></svg>词库保存在你的 SQLite 数据库中，只有持有密码的人可以查看和修改。</p>
+    </section>
+  </div>
+
+  <div id="app" class="app-shell hidden">
+    <aside class="sidebar">
+      <a class="brand" href="#today" data-view="today" aria-label="词笺首页">
+        <span class="brand-mark">词</span>
+        <span class="brand-copy"><strong>词笺</strong><small>VOCAB NOTES</small></span>
+      </a>
+
+      <nav class="side-nav" aria-label="主要导航">
+        <button class="nav-item active" type="button" data-view="today">
+          <svg class="icon"><use href="#i-plus"></use></svg><span>今日录入</span><i class="nav-dot"></i>
+        </button>
+        <button class="nav-item" type="button" data-view="library">
+          <svg class="icon"><use href="#i-grid"></use></svg><span>单词库</span><i class="nav-dot"></i>
+        </button>
+        <button class="nav-item" type="button" data-view="essays">
+          <svg class="icon"><use href="#i-edit"></use></svg><span>每日作文</span><i class="nav-dot"></i>
+        </button>
+        <button class="nav-item" type="button" data-view="review">
+          <svg class="icon"><use href="#i-spark"></use></svg><span>期末冲刺</span><span id="sideDueBadge" class="nav-badge hidden">0</span><i class="nav-dot"></i>
+        </button>
+      </nav>
+
+      <section class="side-history" aria-labelledby="historyTitle">
+        <div class="side-section-head">
+          <span id="historyTitle">复习足迹</span>
+          <span id="streakBadge" class="streak-pill"><svg class="icon"><use href="#i-flame"></use></svg><b>0</b> 天</span>
+        </div>
+        <div id="historyList" class="history-list"></div>
+      </section>
+
+      <div class="sidebar-footer">
+        <button id="exportCsvBtn" class="side-action" type="button"><svg class="icon"><use href="#i-download"></use></svg><span>导出词库 CSV</span></button>
+        <button id="logoutBtn" class="side-action hidden" type="button"><svg class="icon"><use href="#i-logout"></use></svg><span>退出登录</span></button>
+      </div>
+    </aside>
+
+    <div class="main-shell">
+      <header class="topbar">
+        <div class="mobile-brand"><span class="brand-mark">词</span><strong>词笺</strong></div>
+        <div class="page-heading">
+          <p id="pageEyebrow" class="eyebrow">DAILY NOTES</p>
+          <h1 id="pageTitle">今日录入</h1>
+        </div>
+        <div class="topbar-actions">
+          <span class="date-chip"><svg class="icon"><use href="#i-calendar"></use></svg><span id="todayLabel"></span></span>
+          <button id="topExportBtn" class="icon-button" type="button" aria-label="导出词库" title="导出词库 CSV"><svg class="icon"><use href="#i-download"></use></svg></button>
+        </div>
+      </header>
+
+      <main class="content">
+        <section id="view-today" class="view active" data-view-panel="today" aria-labelledby="pageTitle">
+          <div class="stats-grid">
+            <article class="stat-card stat-ink">
+              <div class="stat-top"><span class="stat-icon"><svg class="icon"><use href="#i-book"></use></svg></span><span class="stat-label">词库总量</span></div>
+              <div class="stat-value"><span id="statTotal">0</span><small>词</small></div>
+              <p id="statTotalHint">从今天开始积累</p>
+            </article>
+            <article class="stat-card stat-teal">
+              <div class="stat-top"><span class="stat-icon"><svg class="icon"><use href="#i-plus"></use></svg></span><span class="stat-label">今日新词</span></div>
+              <div class="stat-value"><span id="statToday">0</span><small>词</small></div>
+              <p id="statTodayHint">每天收一点，记得更牢</p>
+            </article>
+            <button class="stat-card stat-coral stat-clickable" type="button" data-view="review">
+              <div class="stat-top"><span class="stat-icon"><svg class="icon"><use href="#i-spark"></use></svg></span><span class="stat-label">今日待复习</span><span class="stat-arrow"><svg class="icon"><use href="#i-arrow"></use></svg></span></div>
+              <div class="stat-value"><span id="statDue">0</span><small>词</small></div>
+              <p id="statDueHint">按遗忘曲线安排</p>
+            </button>
+            <article class="stat-card stat-gold">
+              <div class="stat-top"><span class="stat-icon"><svg class="icon"><use href="#i-check-circle"></use></svg></span><span class="stat-label">已经掌握</span></div>
+              <div class="stat-value"><span id="statMastered">0</span><small>词</small></div>
+              <p id="statMasteredHint">熟练复习满 3 轮</p>
+            </article>
+          </div>
+
+          <div class="today-layout">
+            <section class="panel composer-card">
+              <div class="panel-heading composer-heading">
+                <div>
+                  <span class="step-label">01 · 收词</span>
+                  <h2>把今天的词收进来</h2>
+                  <p>一天输入一次，自动按录入日期汇总到同一个词库。</p>
+                </div>
+                <span class="composer-stamp" aria-hidden="true">TODAY</span>
+              </div>
+              <form id="addWordForm">
+                <label class="sr-only" for="wordInput">要录入的英文单词或短语</label>
+                <div class="field-row">
+                  <label for="entryDate">录入日期</label>
+                  <div class="date-input-group">
+                    <input id="entryDate" type="date" required>
+                    <button id="setTodayBtn" class="text-button" type="button">回到今天</button>
+                  </div>
+                </div>
+                <div class="textarea-wrap">
+                  <textarea id="wordInput" rows="7" maxlength="6000" spellcheck="false" autocomplete="off" placeholder="每行一个单词或短语，例如：&#10;study&#10;take care of&#10;curious, persistent"></textarea>
+                  <div class="textarea-foot">
+                    <span><svg class="icon"><use href="#i-info"></use></svg>每行一个，也可用逗号分隔；短语可以包含空格</span>
+                    <span id="wordCountHint">0 个</span>
+                  </div>
+                </div>
+                <div class="composer-options">
+                  <label class="switch-label" for="fetchAfterAdd">
+                    <input id="fetchAfterAdd" type="checkbox" checked>
+                    <span class="switch" aria-hidden="true"></span>
+                    <span><strong>自动联网补全</strong><small>音标 · 真发音 · 中英例句 · 常见变形</small></span>
+                  </label>
+                  <span class="offline-note">查询失败也会先保存，可稍后补全</span>
+                </div>
+                <div class="composer-actions">
+                  <button id="addWordsBtn" class="btn btn-primary btn-large" type="submit">
+                    <svg class="icon"><use href="#i-plus"></use></svg><span id="addWordsBtnText">收进复习册</span>
+                  </button>
+                  <span class="keyboard-hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> 快速提交</span>
+                </div>
+              </form>
+              <div id="lookupProgress" class="lookup-progress hidden" role="status" aria-live="polite">
+                <span class="mini-spinner"></span><span id="lookupProgressText">正在联网查询…</span>
+              </div>
+            </section>
+
+            <section class="panel today-panel">
+              <div class="panel-heading list-heading">
+                <div>
+                  <span class="step-label">02 · 日结</span>
+                  <h2 id="todayListTitle">今天收的词</h2>
+                  <p id="todayListSubtitle">在这里快速检查今天的词。</p>
+                </div>
+                <span id="todayListCount" class="count-pill">0 个</span>
+              </div>
+              <div id="todayWords" class="word-list" aria-live="polite"></div>
+            </section>
+          </div>
+
+          <section class="panel tip-strip">
+            <div class="tip-icon"><svg class="icon"><use href="#i-headphones"></use></svg></div>
+            <div class="tip-copy">
+              <h3>记得更牢的小顺序</h3>
+              <p>录入后先听发音、跟读一遍，再读例句和词形；晚上用「期末冲刺」回忆一次，效果比反复抄写更好。</p>
+            </div>
+            <button class="btn btn-soft" type="button" data-view="review">去复习 <span id="tipDueCount">0</span> 个 <svg class="icon"><use href="#i-arrow"></use></svg></button>
+          </section>
+        </section>
+
+        <section id="view-library" class="view" data-view-panel="library" aria-labelledby="pageTitle">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">YOUR COLLECTION</p>
+              <h2>全部单词都在这里</h2>
+              <p id="librarySummary">按日期归档，随时搜索和查看。</p>
+            </div>
+            <div class="heading-actions">
+              <button id="libraryExportCsv" class="btn btn-secondary" type="button"><svg class="icon"><use href="#i-download"></use></svg>导出 CSV</button>
+              <button id="libraryExportJson" class="btn btn-secondary" type="button"><svg class="icon"><use href="#i-download"></use></svg>备份 JSON</button>
+            </div>
+          </div>
+
+          <div class="panel filter-panel">
+            <div class="search-field">
+              <svg class="icon"><use href="#i-search"></use></svg>
+              <input id="librarySearch" type="search" placeholder="搜索单词、中文释义或例句…" autocomplete="off" aria-label="搜索词库">
+            </div>
+            <div id="statusChips" class="status-chips" role="group" aria-label="按掌握状态筛选">
+              <button class="filter-chip active" type="button" data-status="all">全部</button>
+              <button class="filter-chip" type="button" data-status="due">今日待复习</button>
+              <button class="filter-chip" type="button" data-status="new">新词</button>
+              <button class="filter-chip" type="button" data-status="learning">学习中</button>
+              <button class="filter-chip" type="button" data-status="mastered">已掌握</button>
+            </div>
+            <select id="libraryDate" class="select-control" aria-label="按录入日期筛选">
+              <option value="">全部日期</option>
+            </select>
+            <select id="librarySort" class="select-control" aria-label="排序方式">
+              <option value="newest">最新录入优先</option>
+              <option value="alpha">按字母 A–Z</option>
+              <option value="due">最快到期优先</option>
+              <option value="oldest">最早录入优先</option>
+            </select>
+          </div>
+
+          <div id="libraryGroups" class="library-groups" aria-live="polite"></div>
+        </section>
+
+        <section id="view-essays" class="view" data-view-panel="essays" aria-labelledby="pageTitle">
+          <div class="section-heading essay-page-head">
+            <div>
+              <p class="eyebrow">CET-4 WRITING</p>
+              <h2>每日英语议论文</h2>
+              <p>记录作文题目和正文，按四级写作 15 分制评分，并生成纠错稿与润色稿。</p>
+            </div>
+            <div class="heading-actions">
+              <button id="exportEssaysCsv" class="btn btn-secondary" type="button"><svg class="icon"><use href="#i-download"></use></svg>导出作文 CSV</button>
+              <button id="newEssayBtn" class="btn btn-secondary" type="button"><svg class="icon"><use href="#i-calendar"></use></svg>回到今日作文</button>
+            </div>
+          </div>
+
+          <div class="essay-mini-stats">
+            <article class="essay-kpi"><span class="essay-kpi-icon kpi-coral"><svg class="icon"><use href="#i-file"></use></svg></span><div><small>作文总数</small><strong id="essayStatTotal">0</strong><span>篇</span></div></article>
+            <article class="essay-kpi"><span class="essay-kpi-icon kpi-teal"><svg class="icon"><use href="#i-spark"></use></svg></span><div><small>平均得分</small><strong id="essayStatAverage">0.0</strong><span>/ 15</span></div></article>
+            <article class="essay-kpi"><span class="essay-kpi-icon kpi-gold"><svg class="icon"><use href="#i-calendar"></use></svg></span><div><small>今日已写</small><strong id="essayStatToday">0</strong><span>篇</span></div></article>
+            <article class="essay-kpi essay-kpi-note"><svg class="icon"><use href="#i-info"></use></svg><p>四级写作：30 分钟，建议 120–180 词；评分报告会从切题、结构、词汇和语法四个维度给出建议。</p></article>
+          </div>
+
+          <div class="essay-workbench">
+            <section class="panel essay-editor-card">
+              <div class="panel-heading">
+                <div>
+                  <span class="step-label">01 · 写作</span>
+                  <h2>今日作文</h2>
+                  <p id="essayEditorSubtitle">先写题目，再输入正文；保存后自动评分。</p>
+                </div>
+                <span id="essaySaveState" class="essay-save-state">未保存</span>
+              </div>
+              <form id="essayForm" novalidate>
+                <div class="essay-meta-row">
+                  <div class="essay-field">
+                    <label for="essayDate">日期</label>
+                    <input id="essayDate" type="date" required>
+                  </div>
+                  <div class="essay-field essay-title-field">
+                    <label for="essayTitle">作文题目</label>
+                    <input id="essayTitle" type="text" maxlength="300" autocomplete="off" placeholder="例如：Should College Students Take Part-time Jobs?" required>
+                  </div>
+                </div>
+                <div class="essay-textarea-wrap">
+                  <label class="sr-only" for="essayContent">英语议论文正文</label>
+                  <textarea id="essayContent" rows="19" maxlength="12000" spellcheck="true" placeholder="在这里输入英语议论文正文……&#10;&#10;建议分 3–4 段：开头亮明观点，主体段举例论证，结尾总结并回扣题目。"></textarea>
+                  <div class="essay-textarea-foot">
+                    <span id="essayWordCount">0 词</span>
+                    <span>建议 120–180 词 · 30 分钟</span>
+                  </div>
+                </div>
+                <div class="essay-options">
+                  <label class="switch-label" for="essayOnlineCheck">
+                    <input id="essayOnlineCheck" type="checkbox" checked>
+                    <span class="switch" aria-hidden="true"></span>
+                    <span><strong>在线语法检查</strong><small>LanguageTool；不可用时自动改用本机规则</small></span>
+                  </label>
+                  <span class="offline-note">作文与评分结果只保存在你的数据库</span>
+                </div>
+                <div class="essay-form-actions">
+                  <button id="essayGradeBtn" class="btn btn-primary btn-large" type="submit">
+                    <svg class="icon"><use href="#i-spark"></use></svg><span id="essayGradeBtnText">保存并按四级评分</span>
+                  </button>
+                  <button id="essayDeleteBtn" class="btn btn-ghost hidden" type="button"><svg class="icon"><use href="#i-trash"></use></svg>删除这篇作文</button>
+                  <span class="keyboard-hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> 保存并评分</span>
+                </div>
+              </form>
+            </section>
+
+            <section class="panel essay-report-card" aria-live="polite">
+              <div class="report-panel-head">
+                <div>
+                  <span class="step-label">02 · 批改</span>
+                  <h2>四级评分报告</h2>
+                </div>
+                <span id="essayReportStatus" class="count-pill">等待评分</span>
+              </div>
+              <div id="essayReport" class="essay-report"></div>
+            </section>
+          </div>
+
+          <section class="panel essay-history-panel">
+            <div class="panel-heading">
+              <div>
+                <span class="step-label">03 · 回顾</span>
+                <h2>作文档案</h2>
+                <p>每天一篇，按日期保存；点击任意作文可以继续修改或重新评分。</p>
+              </div>
+              <span id="essayHistoryCount" class="count-pill">0 篇</span>
+            </div>
+            <div id="essayHistory" class="essay-history-grid"></div>
+          </section>
+        </section>
+
+        <section id="view-review" class="view" data-view-panel="review" aria-labelledby="pageTitle">
+          <div class="section-heading review-heading">
+            <div>
+              <p class="eyebrow">FINAL SPRINT</p>
+              <h2>期末冲刺</h2>
+              <p id="reviewSubtitle">先回忆，再翻面；根据熟悉程度安排下一次复习。</p>
+            </div>
+            <div class="heading-actions">
+              <button id="reviewDueBtn" class="btn btn-secondary active" type="button"><svg class="icon"><use href="#i-calendar"></use></svg>按计划复习</button>
+              <button id="reviewAllBtn" class="btn btn-secondary" type="button"><svg class="icon"><use href="#i-shuffle"></use></svg>随机复习全部</button>
+            </div>
+          </div>
+          <div id="reviewStage" class="review-stage" aria-live="polite"></div>
+        </section>
+      </main>
+    </div>
+
+    <nav class="mobile-nav" aria-label="移动端导航">
+      <button class="mobile-nav-item active" type="button" data-view="today"><svg class="icon"><use href="#i-plus"></use></svg><span>录入</span></button>
+      <button class="mobile-nav-item" type="button" data-view="library"><svg class="icon"><use href="#i-grid"></use></svg><span>词库</span></button>
+      <button class="mobile-nav-item" type="button" data-view="essays"><svg class="icon"><use href="#i-edit"></use></svg><span>作文</span></button>
+      <button class="mobile-nav-item" type="button" data-view="review"><svg class="icon"><use href="#i-spark"></use></svg><span>复习</span><i id="mobileDueDot" class="mobile-dot hidden">0</i></button>
+    </nav>
+  </div>
+
+  <div id="wordModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalWordTitle">
+    <div class="modal-card" role="document">
+      <button id="modalCloseBtn" class="modal-close" type="button" aria-label="关闭单词详情"><svg class="icon"><use href="#i-close"></use></svg></button>
+      <div id="modalContent" class="modal-content"></div>
+    </div>
+  </div>
+
+  <div id="confirmModal" class="modal-backdrop hidden confirm-backdrop" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
+    <div class="confirm-card">
+      <div class="confirm-icon"><svg class="icon"><use href="#i-trash"></use></svg></div>
+      <h3 id="confirmTitle">确认删除这个单词？</h3>
+      <p id="confirmMessage">删除后无法恢复，复习记录也会一并清除。</p>
+      <div class="confirm-actions">
+        <button id="confirmCancelBtn" class="btn btn-secondary" type="button">先保留</button>
+        <button id="confirmOkBtn" class="btn btn-danger" type="button">确认删除</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-container" aria-live="polite" aria-atomic="false"></div>
+
+  <noscript><div class="noscript">这个复习册需要启用 JavaScript 才能使用。</div></noscript>
+  <script src="/app.js" defer></script>
+</body>
+</html>

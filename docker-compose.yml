@@ -1,0 +1,14 @@
+services:
+  vocab-review-book:
+    build: .
+    container_name: vocab-review-book
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      - vocab-data:/data
+
+volumes:
+  vocab-data:
