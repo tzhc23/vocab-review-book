@@ -17,7 +17,7 @@
 - **每日英语议论文**：每天保存一篇作文题目和正文；按四级写作 15 分制（折算 106.5 分）从切题与内容、结构与连贯、词汇与表达、语法与规范四个维度评分，输出分项得分、问题清单、提分建议、语法纠错稿和表达润色稿；按日期形成作文档案，并支持导出作文 CSV。
 - **数据导出**：一键导出 CSV（Excel 可直接打开）和完整 JSON 备份。
 - **公网访问保护**：设置 `APP_PASSWORD` 后，所有词库与作文接口都需要登录；密码使用 HMAC 签名会话 Cookie，登录失败有限流。
-- **免费永久固定网址部署**：`render.yaml` 使用 Render 免费 Web 实例 + Supabase 云数据库，不需要购买持久磁盘，固定网址为 `https://服务名.onrender.com`。
+- **免费固定网址部署**：推荐 Vercel Hobby + Supabase 云数据库（固定 `https://...vercel.app`）；也支持零账号的本机固定子域名隧道。
 - **响应式界面**：电脑端侧边栏 + 手机端底部导航，手机也能录入和复习。
 
 ## 目录结构
@@ -29,6 +29,8 @@ vocab-review-book/
 ├── dictionary.py          # 在线词典、例句、翻译、词形推导
 ├── essay_grader.py        # 四级议论文评分、语法纠错与润色
 ├── cloud_store.py         # Supabase REST 云同步
+├── api/index.py           # Vercel Python Serverless 入口
+├── vercel.json            # Vercel 路由与函数配置
 ├── supabase-setup.sql     # Supabase 数据表初始化脚本
 ├── docker_entrypoint.py   # 容器启动时修正持久卷权限并降权运行
 ├── static/
@@ -82,31 +84,47 @@ APP_PASSWORD='你的访问密码' APP_SECRET='一段随机长字符串' python3 
 
 > 网站本身已支持公网部署，但需要你自己的托管平台账号才能获得真实公网域名。下面两种方式任选其一。
 
-### 方式 A：Render 免费固定网址 + Supabase 云数据库（推荐）
+### 方式 A：Vercel 免费固定网址 + Supabase 云数据库（推荐）
 
-仓库已包含 `render.yaml`，会创建：
+仓库已包含 `vercel.json` 和 `api/index.py`，可以把 Python 后端部署为 Vercel Serverless Function：
 
-- Render **Free Web 实例**（无需持久磁盘，无需绑定银行卡）
-- 固定 HTTPS 域名：`https://你的服务名.onrender.com`
-- Docker Web 服务，自动从 GitHub 部署
-- `APP_SECRET` 自动生成
-- 数据保存到 Supabase 免费云数据库；Render 重启或重新部署后自动恢复
+- 免费 Hobby 套餐，固定 HTTPS 网址：`https://项目名.vercel.app`
+- 不需要购买持久磁盘
+- 数据保存到 Supabase 免费云数据库，每次请求前自动刷新云端状态
+- `CLOUD_REFRESH_EACH_REQUEST=1` 可避免多实例缓存不一致
 
 步骤：
 
-1. 在 Supabase 创建免费项目，在 SQL Editor 中运行 `supabase-setup.sql`。
-2. 在 Supabase **Project Settings → API** 获取 `Project URL` 和 `Publishable/Anon Key`。
-3. 把项目上传到 GitHub 仓库。
-4. 登录 [Render Dashboard](https://dashboard.render.com/)，点击 **New → Blueprint**，选择仓库。
-5. 填写环境变量：
+1. 在 Supabase 创建免费项目，并运行 `supabase-setup.sql` 创建 `vocab_cloud_state` 表。
+2. 在 Supabase 获取 `Project URL` 和 `Publishable/Anon Key`。
+3. 把项目推送到 GitHub，在 Vercel 中 Import 该仓库。
+4. 配置环境变量：
    - `APP_PASSWORD`：网站访问密码
+   - `APP_SECRET`：32 位以上随机字符串
    - `SUPABASE_URL`：Supabase Project URL
    - `SUPABASE_ANON_KEY`：Supabase Publishable/Anon Key
-6. 点击 **Apply / Deploy**，等待状态变为 Live，即可获得固定网址。
+   - `CLOUD_STATE_ID=vocab_review_book_v1`
+   - `DB_PATH=/tmp/vocab.db`
+   - `COOKIE_SECURE=1`
+   - `ONLINE_GRAMMAR_CHECK=1`
+   - `CLOUD_REFRESH_EACH_REQUEST=1`
+5. Deploy，完成后获得固定 `https://...vercel.app` 地址。
 
-说明：Render 免费实例闲置约 15 分钟后会休眠，首次访问需要等待约 30–60 秒唤醒；数据始终保存在 Supabase，不会因实例休眠或重新部署丢失。Supabase 免费项目若长期不访问可能暂停，可在控制台点击 Restore project 恢复。
+### 方式 B：零账号固定子域名隧道（当前电脑需保持开机）
 
-### 方式 B：任意云服务器 / VPS + Docker
+适合暂时无法登录云平台时使用，不需要 Render 或银行卡：
+
+```bash
+# 本机服务
+python app.py
+
+# 另一个终端：固定子域名隧道
+npx localtunnel --port 8000 --subdomain vocab-tzhc23
+```
+
+固定地址为 `https://vocab-tzhc23.loca.lt`。首次在浏览器打开时，localtunnel 会显示防钓鱼提示，需要输入页面显示的隧道主机 IP 后点击 Continue；随后网站仍由本站密码保护。该地址要求运行 Python 和隧道的电脑保持开机联网，电脑关机或断网时不可访问。
+
+### 方式 C：任意云服务器 / VPS + Docker
 
 要求：已经安装 Docker 和 Docker Compose，服务器有公网 IP，并建议绑定域名。
 
@@ -160,12 +178,12 @@ docker compose cp vocab-review-book:/data/vocab.db ./vocab-backup.db
 | `APP_PASSWORD` | 空 | 访问密码。**公网部署必须设置**；为空时不启用登录保护，仅适合本机。 |
 | `APP_SECRET` | 根据密码派生 | 会话 Cookie 的 HMAC 密钥。公网部署建议单独设置 32 位以上随机字符串。 |
 | `HOST` | `0.0.0.0` | 监听地址。 |
-| `PORT` | `8000` | 服务端口，Render/Railway 等平台会自动注入。 |
-| `DB_PATH` | `./data/vocab.db` | 本地 SQLite 缓存路径。Render 免费实例使用 `/tmp/vocab.db`。 |
+| `PORT` | `8000` | 服务端口，云平台会自动注入。 |
+| `DB_PATH` | `./data/vocab.db` | 本地 SQLite 缓存路径。Vercel 等临时文件系统使用 `/tmp/vocab.db`。 |
 | `SUPABASE_URL` | 空 | Supabase 项目 URL，例如 `https://xxxx.supabase.co`。设置后启用云同步。 |
 | `SUPABASE_ANON_KEY` | 空 | Supabase Publishable / Anon Key（不要使用 `service_role`）。 |
 | `CLOUD_STATE_ID` | `vocab_review_book_v1` | 个人云端状态记录 ID，与 SQL 策略中的 ID 保持一致。 |
-| `COOKIE_SECURE` | 空 | 设为 `1` 时 Cookie 仅通过 HTTPS 发送。Render 蓝图已设置；本机 HTTP 保持为空。 |
+| `COOKIE_SECURE` | 空 | 设为 `1` 时 Cookie 仅通过 HTTPS 发送；公网部署建议设为 `1`，本机 HTTP 保持为空。 |
 | `ONLINE_GRAMMAR_CHECK` | `1` | 设为 `1` 时使用 LanguageTool 在线检查作文语法；设为 `0` 只用本机规则。在线接口不可用时也会自动回退。 |
 
 ## 四、数据与备份
@@ -176,7 +194,7 @@ docker compose cp vocab-review-book:/data/vocab.db ./vocab-backup.db
 - 网页顶部/侧边栏的 **导出词库 CSV** 可导出可用 Excel 打开的词库。
 - 单词库页的 **备份 JSON** 导出完整结构化数据，包含词条与复习记录。
 - 作文及其评分报告、纠错稿、润色稿同样保存在 SQLite 中；JSON 备份包含 `words`、`reviews` 和 `essays`。
-- 若使用 Render 免费实例，请不要删除或暂停 Supabase 项目；长期未使用可先在 Supabase 控制台恢复项目。
+- 云平台只运行服务，数据保存在 Supabase；请不要删除或暂停 Supabase 项目，长期未使用可先在控制台恢复项目。
 - 项目没有内置多用户协作；它是个人复习册，所有持有同一访问密码的人看到的是同一个词库。若要给多人使用，建议每人部署一份。
 
 ## 五、在线数据来源与注意事项
@@ -240,8 +258,8 @@ A：单词已经成功保存，只是服务器当时无法访问某个在线接�
 **Q：发音没有声音？**  
 A：优先播放词典提供的英音/美音 MP3；若音频加载失败，会回退到浏览器自带的英文语音合成。部分手机浏览器要求先点击页面后才能播放声音。
 
-**Q：Render 免费实例可以用吗？**  
-A：可以。网站使用 Supabase 保存数据，Render 免费实例只负责运行服务；实例休眠或重建后会从 Supabase 自动恢复数据。
+**Q：为什么推荐 Vercel 而不是 Render？**  
+A：Render 目前即使选择免费实例，创建服务时也可能要求先绑定付款方式；Vercel Hobby 可以免费托管本项目的 Python Serverless 版本且无需银行卡。无论使用哪个平台，数据都保存在 Supabase。
 
 **Q：可以直接用 `python app.py` 放到公网吗？**  
 A：它监听 `0.0.0.0`，在放行端口的服务器上可以直接访问，但正式公网环境请放在 HTTPS 反向代理之后，并设置 `APP_PASSWORD`、`APP_SECRET`。
