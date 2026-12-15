@@ -544,7 +544,7 @@
         }
       }
     };
-    const workerCount = Math.min(2, targets.length);
+    const workerCount = 1; // keep cloud snapshot writes sequential on serverless hosting
     await Promise.all(Array.from({ length: workerCount }, () => worker()));
     targets.forEach((word) => state.lookupPending.delete(word.id));
     const succeeded = targets.length - failed.length;

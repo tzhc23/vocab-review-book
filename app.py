@@ -77,6 +77,7 @@ class AppContext:
         secret: str,
         static_dir: Path,
         cloud_store: SupabaseStateStore | None = None,
+        cloud_refresh_each_request: bool = False,
         login_limit: int = 10,
         login_window: int = 300,
     ):
@@ -86,12 +87,28 @@ class AppContext:
         self.secret = secret
         self.static_dir = static_dir
         self.cloud_store = cloud_store
+        self.cloud_refresh_each_request = cloud_refresh_each_request
         self.cloud_last_error = ""
         self.login_limit = login_limit
         self.login_window = login_window
         self._login_attempts: dict[str, deque[float]] = defaultdict(deque)
         self._login_lock = threading.Lock()
         self._cloud_lock = threading.Lock()
+
+    def refresh_cloud(self) -> bool:
+        if not self.cloud_store:
+            return True
+        with self._cloud_lock:
+            try:
+                state = self.cloud_store.load()
+                if state:
+                    self.db.import_cloud_state(state)
+                self.cloud_last_error = ""
+                return True
+            except Exception as exc:
+                self.cloud_last_error = str(exc)
+                print(f"[cloud-refresh] {exc}", file=sys.stderr)
+                return False
 
     def sync_cloud(self) -> bool:
         if not self.cloud_store:
@@ -355,6 +372,12 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
 
         def _dispatch(self, action: Callable[[], None]) -> None:
             try:
+                if ctx.cloud_refresh_each_request:
+                    raw_path = urllib.parse.urlsplit(self.path).path
+                    if raw_path.startswith("/api/") and raw_path not in {
+                        "/api/health", "/api/auth/status", "/api/auth/login", "/api/auth/logout"
+                    }:
+                        ctx.refresh_cloud()
                 action()
             except ApiError as exc:
                 self._send_error_json(exc.status, exc.message, exc.code)
@@ -719,9 +742,7 @@ def make_handler(ctx: AppContext) -> type[BaseHTTPRequestHandler]:
     return VocabRequestHandler
 
 
-def create_server(
-    host: str = "127.0.0.1",
-    port: int = 8000,
+def build_app_context(
     *,
     db_path: str | Path | None = None,
     password: str | None = None,
@@ -731,7 +752,7 @@ def create_server(
     supabase_url: str | None = None,
     supabase_key: str | None = None,
     cloud_state_id: str | None = None,
-) -> VocabHTTPServer:
+) -> AppContext:
     db_file = Path(db_path) if db_path else BASE_DIR / "data" / "vocab.db"
     app_password = os.environ.get("APP_PASSWORD", "") if password is None else password
     app_password = app_password.strip()
@@ -768,12 +789,39 @@ def create_server(
                 print("[cloud] Supabase 已连接，暂无历史数据", flush=True)
         except Exception as exc:
             print(f"[cloud] 启动恢复失败，先使用本地 SQLite：{exc}", file=sys.stderr)
-    ctx = AppContext(
+    refresh_each_request = _as_bool(os.environ.get("CLOUD_REFRESH_EACH_REQUEST", "0"), False)
+    return AppContext(
         db=database,
         password=app_password,
         secret=app_secret,
         static_dir=Path(static_dir) if static_dir else STATIC_DIR,
         cloud_store=cloud_store,
+        cloud_refresh_each_request=refresh_each_request,
+    )
+
+
+def create_server(
+    host: str = "127.0.0.1",
+    port: int = 8000,
+    *,
+    db_path: str | Path | None = None,
+    password: str | None = None,
+    secret: str | None = None,
+    static_dir: str | Path | None = None,
+    cloud_store: SupabaseStateStore | None = None,
+    supabase_url: str | None = None,
+    supabase_key: str | None = None,
+    cloud_state_id: str | None = None,
+) -> VocabHTTPServer:
+    ctx = build_app_context(
+        db_path=db_path,
+        password=password,
+        secret=secret,
+        static_dir=static_dir,
+        cloud_store=cloud_store,
+        supabase_url=supabase_url,
+        supabase_key=supabase_key,
+        cloud_state_id=cloud_state_id,
     )
     server = VocabHTTPServer((host, int(port)), make_handler(ctx))
     server.app_context = ctx  # type: ignore[attr-defined]
