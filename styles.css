@@ -664,3 +664,16 @@ kbd { display: inline-block; min-width: 23px; padding: 1px 6px; border: 1px soli
 .mini-en { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; line-height: 1.45; }
 .search-links { gap: 8px; }
 .search-link { min-height: 36px; }
+
+/* One-click enrichment */
+.library-enrich-box { justify-content: flex-start; margin: 0 0 16px; flex-wrap: wrap; }
+.library-enrich-box .text-button { margin-left: auto; white-space: nowrap; }
+.library-enrich-box.is-success { color: var(--teal-deep); background: var(--teal-soft); }
+.library-enrich-box.is-warning { color: #805a17; background: var(--gold-soft); }
+.library-enrich-box.is-warning .text-button { color: #805a17; }
+.library-enrich-box.is-warning .text-button:hover { background: rgba(128, 90, 23, .1); }
+#enrichAllBtn[disabled] { cursor: wait; }
+@media (max-width: 720px) {
+  .library-enrich-box { align-items: flex-start; }
+  .library-enrich-box .text-button { margin-left: 24px; }
+}

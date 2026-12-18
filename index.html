@@ -222,9 +222,16 @@
               <p id="librarySummary">按日期归档，随时搜索和查看。</p>
             </div>
             <div class="heading-actions">
+              <button id="enrichAllBtn" class="btn btn-primary" type="button" data-action="enrich-all" title="自动补全所有尚未完整的词条，不覆盖手动修改的释义和例句"><svg class="icon"><use href="#i-spark"></use></svg><span id="enrichAllBtnText">一键联网补全</span></button>
               <button id="libraryExportCsv" class="btn btn-secondary" type="button"><svg class="icon"><use href="#i-download"></use></svg>导出 CSV</button>
               <button id="libraryExportJson" class="btn btn-secondary" type="button"><svg class="icon"><use href="#i-download"></use></svg>备份 JSON</button>
             </div>
+          </div>
+
+          <div id="libraryEnrichBox" class="lookup-progress library-enrich-box hidden" role="status" aria-live="polite">
+            <span id="libraryEnrichSpinner" class="mini-spinner" aria-hidden="true"></span>
+            <span id="libraryEnrichText">正在联网补全…</span>
+            <button id="retryEnrichFailedBtn" class="text-button hidden" type="button" data-action="retry-enrich-failed">重试失败项</button>
           </div>
 
           <div class="panel filter-panel">

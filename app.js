@@ -24,6 +24,8 @@
     filters: { q: '', status: 'all', date: '', sort: 'newest' },
     lookupPending: new Set(),
     lookupProgress: null,
+    enrichScanning: false,
+    enrichResult: { successCount: 0, failed: [], message: '', kind: '' },
     addInFlight: false,
     modalWordId: null,
     modalWord: null,
@@ -278,6 +280,10 @@
     state.reviewLoaded = false;
     state.reviewQueue = [];
     state.wordCache = new Map();
+    state.lookupPending.clear();
+    state.lookupProgress = null;
+    state.enrichScanning = false;
+    state.enrichResult = { successCount: 0, failed: [], message: '', kind: '' };
     state.modalWordId = null;
     state.modalWord = null;
     state.essays = {
@@ -424,17 +430,19 @@
   function updateLookupProgressUI() {
     const box = $('#lookupProgress');
     const progress = state.lookupProgress;
-    if (!progress) {
-      box.classList.add('hidden');
-      return;
+    if (box) {
+      if (!progress) {
+        box.classList.add('hidden');
+      } else {
+        box.classList.remove('hidden');
+        const prefix = `已处理 ${progress.done}/${progress.total}`;
+        $('#lookupProgressText').textContent = progress.current
+          ? `${prefix} · 正在查询「${progress.current}」`
+          : prefix;
+      }
     }
-    box.classList.remove('hidden');
-    const prefix = progress.done >= progress.total
-      ? `已补全 ${progress.done}/${progress.total} 个词`
-      : `已补全 ${progress.done}/${progress.total}`;
-    $('#lookupProgressText').textContent = progress.current
-      ? `${prefix} · 正在查询「${progress.current}」`
-      : prefix;
+    renderEnrichStatus();
+    updateEnrichButton();
   }
 
   async function handleAddSubmit(event) {
@@ -484,7 +492,10 @@
       }
       if (result.words?.length && shouldFetch) {
         $('#addWordsBtnText').textContent = '正在联网补全…';
-        await lookupBatch(result.words);
+        const batchResult = await lookupBatch(result.words);
+        if (batchResult?.busy) {
+          toast('新词已保存；当前已有补全任务在运行，稍后可在单词库点击“一键联网补全”继续处理', 'info', 6200);
+        }
       }
       if (state.libraryLoaded) await loadLibrary({ silent: true });
     } catch (error) {
@@ -537,18 +548,91 @@
     if (state.modalWordId && state.modalWord) renderWordModal(state.modalWord);
   }
 
-  async function lookupBatch(words) {
-    const targets = words.filter((word) => word.lookupStatus !== 'ok');
-    if (!targets.length) return;
+  function wordNeedsEnrichment(word) {
+    if (!word || !word.id) return false;
+    if (!getChineseMeanings(word).length) return true;
+    const customExamples = Array.isArray(word.customExamples) ? word.customExamples : [];
+    const dictionaryExamples = Array.isArray(word.dictionary?.examples) ? word.dictionary.examples : [];
+    if (![...customExamples, ...dictionaryExamples].some((item) => String(item?.en || '').trim())) return true;
+    const meanings = Array.isArray(word.dictionary?.meanings) ? word.dictionary.meanings : [];
+    const chineseMeanings = Array.isArray(word.dictionary?.chineseMeanings) ? word.dictionary.chineseMeanings : [];
+    if (!meanings.length && !chineseMeanings.length && !String(word.meaning || word.translation || '').trim()) return true;
+    return false;
+  }
+
+  function renderEnrichStatus() {
+    const box = $('#libraryEnrichBox');
+    if (!box) return;
+    const text = $('#libraryEnrichText');
+    const spinner = $('#libraryEnrichSpinner');
+    const retry = $('#retryEnrichFailedBtn');
+    const progress = state.lookupProgress;
+    const result = state.enrichResult;
+    box.classList.remove('is-success', 'is-warning');
+    if (progress) {
+      box.classList.remove('hidden');
+      spinner?.classList.remove('hidden');
+      retry?.classList.add('hidden');
+      const current = progress.current ? ` · 正在查询「${progress.current}」` : '';
+      text.textContent = `一键联网补全 ${progress.done}/${progress.total}${current}`;
+      return;
+    }
+    if (state.enrichScanning) {
+      box.classList.remove('hidden');
+      spinner?.classList.remove('hidden');
+      retry?.classList.add('hidden');
+      text.textContent = '正在检查词库中尚未完整的词条…';
+      return;
+    }
+    if (result?.message) {
+      box.classList.remove('hidden');
+      spinner?.classList.add('hidden');
+      box.classList.add(result.kind === 'warning' ? 'is-warning' : 'is-success');
+      retry?.classList.toggle('hidden', !(result.failed || []).length);
+      text.textContent = result.message;
+      return;
+    }
+    box.classList.add('hidden');
+  }
+
+  function updateEnrichButton() {
+    const button = $('#enrichAllBtn');
+    if (!button) return;
+    const progress = state.lookupProgress;
+    const busy = Boolean(progress || state.enrichScanning);
+    button.disabled = busy;
+    button.setAttribute('aria-busy', busy ? 'true' : 'false');
+    const label = $('#enrichAllBtnText');
+    if (label) label.textContent = progress ? `联网补全 ${progress.done}/${progress.total}` : (state.enrichScanning ? '正在扫描词库…' : '一键联网补全');
+  }
+
+  async function lookupBatch(words, options = {}) {
+    if (state.lookupProgress) {
+      return { busy: true, total: 0, succeeded: 0, failed: [], authFailed: false };
+    }
+    const seen = new Set();
+    const targets = [];
+    for (const word of words || []) {
+      if (!word || !word.id || seen.has(word.id) || !wordNeedsEnrichment(word)) continue;
+      seen.add(word.id);
+      targets.push(word);
+    }
+    if (!targets.length) {
+      return { busy: false, total: 0, succeeded: 0, failed: [], authFailed: false };
+    }
+    state.enrichResult = { successCount: 0, failed: [], message: '', kind: '' };
     state.lookupProgress = { total: targets.length, done: 0, current: targets[0].word };
     targets.forEach((word) => state.lookupPending.add(word.id));
     renderLookupDependentViews();
     updateLookupProgressUI();
 
-    const failed = [];
+    const failedTargets = [];
+    const processedIds = new Set();
+    let successCount = 0;
+    let authFailed = false;
     let nextIndex = 0;
     const worker = async () => {
-      while (true) {
+      while (!authFailed) {
         const index = nextIndex;
         nextIndex += 1;
         if (index >= targets.length) return;
@@ -557,10 +641,19 @@
         updateLookupProgressUI();
         try {
           const updated = await performLookup(target.id);
-          if (updated.lookupStatus !== 'ok') failed.push(target.word);
+          processedIds.add(target.id);
+          if (!wordNeedsEnrichment(updated)) {
+            successCount += 1;
+          } else {
+            failedTargets.push({ ...target, ...updated });
+          }
         } catch (error) {
-          failed.push(target.word);
-          if (error instanceof AuthError) return;
+          processedIds.add(target.id);
+          failedTargets.push(target);
+          if (error instanceof AuthError) {
+            authFailed = true;
+            return;
+          }
         } finally {
           state.lookupPending.delete(target.id);
           state.lookupProgress.done += 1;
@@ -571,22 +664,108 @@
     };
     const workerCount = 1; // keep cloud snapshot writes sequential on serverless hosting
     await Promise.all(Array.from({ length: workerCount }, () => worker()));
+    if (authFailed) {
+      targets.forEach((word) => {
+        if (!processedIds.has(word.id)) failedTargets.push(word);
+      });
+    }
     targets.forEach((word) => state.lookupPending.delete(word.id));
-    const succeeded = targets.length - failed.length;
+    const succeeded = successCount;
+    const failed = failedTargets;
     state.lookupProgress = null;
+
+    if (authFailed) {
+      state.enrichResult = {
+        successCount: succeeded,
+        failed,
+        message: '登录已失效，重新登录后可点击“重试失败项”继续补全',
+        kind: 'warning',
+      };
+    } else if (failed.length === 0) {
+      state.enrichResult = {
+        successCount: succeeded,
+        failed: [],
+        message: `已补全 ${succeeded} 个词：释义、发音、例句和词形已更新`,
+        kind: 'success',
+      };
+    } else if (succeeded > 0) {
+      state.enrichResult = {
+        successCount: succeeded,
+        failed,
+        message: `已补全 ${succeeded} 个词，${failed.length} 个暂未完整收录，可点击“重试失败项”继续`,
+        kind: 'warning',
+      };
+    } else {
+      state.enrichResult = {
+        successCount: 0,
+        failed,
+        message: '在线词典暂时不可用，未完整收录的词条已保留，可稍后点击“重试失败项”',
+        kind: 'warning',
+      };
+    }
     updateLookupProgressUI();
     renderLookupDependentViews();
-    if (failed.length === 0) {
-      toast(`${succeeded} 个词的发音、释义、例句和词形已补全`, 'success');
-    } else if (succeeded > 0) {
-      toast(`已补全 ${succeeded} 个词；${failed.length} 个暂未完整收录，可稍后在词条详情中刷新`, 'warning', 6000);
-    } else {
-      toast('单词已保存，但在线词典暂时不可用。稍后可在词条详情中点击「刷新」重试', 'warning', 6200);
+    if (!options.silent && !authFailed) {
+      toast(state.enrichResult.message, failed.length ? 'warning' : 'success', failed.length ? 6200 : 4200);
     }
+    return { busy: false, total: targets.length, succeeded, failed, authFailed };
+  }
+
+  async function enrichAllWords() {
+    if (state.lookupProgress || state.enrichScanning) return;
+    state.enrichScanning = true;
+    state.enrichResult = { successCount: 0, failed: [], message: '', kind: '' };
+    updateLookupProgressUI();
+    try {
+      const params = new URLSearchParams({ today: todayString(), sort: 'oldest', limit: '1000' });
+      const data = await api(`/api/words?${params.toString()}`);
+      const allWords = data.words || [];
+      allWords.forEach((word) => state.wordCache.set(word.id, word));
+      const targets = allWords.filter(wordNeedsEnrichment);
+      if (!targets.length) {
+        state.enrichScanning = false;
+        state.enrichResult = {
+          successCount: 0,
+          failed: [],
+          message: allWords.length ? `已检查 ${allWords.length} 个词，词库内容都已完整` : '词库还是空的，先录入一个单词吧',
+          kind: 'success',
+        };
+        updateLookupProgressUI();
+        toast(state.enrichResult.message, allWords.length ? 'success' : 'info', 4200);
+        return;
+      }
+      state.enrichScanning = false;
+      toast(`找到 ${targets.length} 个未完整词条，正在逐个联网补全；请保持页面打开`, 'info', 5200);
+      await lookupBatch(targets);
+    } catch (error) {
+      state.enrichScanning = false;
+      if (!(error instanceof AuthError)) toast(error.message || '读取词库失败，请稍后重试', 'error', 5200);
+    } finally {
+      state.enrichScanning = false;
+      updateLookupProgressUI();
+    }
+  }
+
+  async function retryFailedEnrichment() {
+    if (state.lookupProgress || state.enrichScanning) return;
+    const failed = state.enrichResult?.failed || [];
+    if (!failed.length) return;
+    const targets = failed.map((word) => findWord(word.id) || word).filter(wordNeedsEnrichment);
+    if (!targets.length) {
+      state.enrichResult = { successCount: 0, failed: [], message: '失败项已经补全完整', kind: 'success' };
+      updateLookupProgressUI();
+      renderLookupDependentViews();
+      return;
+    }
+    await lookupBatch(targets);
   }
 
   async function refreshWordLookup(wordId) {
     const id = Number(wordId);
+    if (state.lookupProgress || state.enrichScanning) {
+      toast('一键补全正在进行，请稍后再刷新单个词条', 'info', 4200);
+      return;
+    }
     if (state.lookupPending.has(id)) return;
     state.lookupPending.add(id);
     if (state.modalWordId === id) {
@@ -848,6 +1027,8 @@
   }
 
   function renderLibrary() {
+    renderEnrichStatus();
+    updateEnrichButton();
     const container = $('#libraryGroups');
     const words = state.libraryWords;
     const hasFilter = Boolean(state.filters.q || state.filters.date || state.filters.status !== 'all');
@@ -2128,6 +2309,12 @@
         break;
       case 'reset-filters':
         resetFilters();
+        break;
+      case 'enrich-all':
+        await enrichAllWords();
+        break;
+      case 'retry-enrich-failed':
+        await retryFailedEnrichment();
         break;
       case 'speak':
         await playWordAudio(wordId, element.dataset.audioUrl || '', element);
