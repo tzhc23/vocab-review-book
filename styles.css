@@ -797,3 +797,7 @@ kbd { display: inline-block; min-width: 23px; padding: 1px 6px; border: 1px soli
 
 .reading-vocab-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 2px; }
 .reading-exam-tag { display: inline-flex; align-items: center; padding: 2px 6px; border-radius: 999px; color: #8a5511; background: var(--gold-soft); font-size: 9.5px; font-weight: 800; white-space: nowrap; }
+
+.reading-history-head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.reading-history-head-actions .btn { min-height: 34px; padding: 6px 11px; font-size: 11.5px; border-radius: 10px; }
+.reading-history-head-actions .btn:disabled { opacity: .5; cursor: not-allowed; }

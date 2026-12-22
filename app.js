@@ -3399,6 +3399,8 @@
     ensureReadingHistoryLoaded();
     const history = state.reading.history;
     if (count) count.textContent = `${history.length} 篇`;
+    const retranslateAll = $('#readingRetranslateAllBtn');
+    if (retranslateAll) retranslateAll.disabled = history.length === 0 || state.reading.busy;
     if (!history.length) {
       list.innerHTML = '<div class="reading-history-empty">还没有保存的文章。粘贴文章并完成一次分析后，这里会自动保存历史记录。</div>';
       return;
@@ -3415,6 +3417,7 @@
         </div>
         <div class="reading-history-actions">
           <button class="text-button" type="button" data-action="reading-open" data-reading-id="${esc(entry.id)}">打开</button>
+          <button class="text-button" type="button" data-action="reading-retranslate" data-reading-id="${esc(entry.id)}">重译</button>
           <button class="text-button danger" type="button" data-action="reading-delete" data-reading-id="${esc(entry.id)}">删除</button>
         </div>
       </article>`;
@@ -3479,6 +3482,153 @@
   }
 
 
+  async function retranslateReadingAnalysis(analysis) {
+    if (!analysis) throw new Error('没有可重新翻译的文章');
+    const updated = JSON.parse(JSON.stringify(analysis));
+    const items = [
+      ...(updated.paragraphs || []),
+      updated.thesis?.en,
+      ...(updated.sectionTheses || []).map((item) => item.en),
+      ...(updated.opinions || []).map((item) => item.en),
+      ...(updated.complex || []).map((item) => item.en),
+      ...(updated.vocabulary || []).map((item) => item.word),
+    ];
+    const { results, indexByText } = await readingTranslateMany(items, 3);
+    const translated = (value) => results[indexByText.get(String(value || '').trim())] || '';
+    (updated.paragraphInfo || []).forEach((item) => { item.translation = translated(item.text); });
+    if (updated.thesis) updated.thesis.zh = translated(updated.thesis.en);
+    (updated.sectionTheses || []).forEach((item) => { item.zh = translated(item.en); });
+    (updated.opinions || []).forEach((item) => { item.zh = translated(item.en); });
+    (updated.complex || []).forEach((item) => { item.zh = translated(item.en); });
+    (updated.vocabulary || []).forEach((item) => { item.zh = translated(item.word); });
+    updated.translation = (updated.paragraphs || []).map((paragraph) => translated(paragraph));
+    updated.generatedAt = new Date().toISOString();
+    const failed = results.filter((value) => String(value || '').startsWith('翻译暂不可用')).length;
+    return { analysis: simplifyReadingAnalysis(updated), failed };
+  }
+
+  async function retranslateReadingHistoryEntry(id) {
+    ensureReadingHistoryLoaded();
+    if (state.reading.busy) {
+      toast('当前已有文章正在翻译，请稍候', 'info');
+      return;
+    }
+    const entry = state.reading.history.find((item) => item.id === id);
+    if (!entry) {
+      toast('这条历史文章已经不存在', 'warning');
+      return;
+    }
+    const input = $('#readingInput');
+    const title = $('#readingTitle');
+    if (input) input.value = entry.text || '';
+    if (title) title.value = entry.title || '';
+    state.reading.analysis = entry.analysis;
+    state.reading.activeId = entry.id;
+    state.reading.tab = 'translation';
+    state.reading.error = '';
+    updateReadingWordCount();
+    setReadingBusy(true, `正在重新翻译《${entry.title || '未命名文章'}》…`);
+    renderReadingReport();
+    try {
+      const result = await retranslateReadingAnalysis(entry.analysis);
+      entry.analysis = result.analysis;
+      entry.updatedAt = new Date().toISOString();
+      state.reading.analysis = result.analysis;
+      state.reading.activeId = entry.id;
+      state.reading.tab = 'translation';
+      state.reading.error = '';
+      persistReadingHistory();
+      state.reading.busy = false;
+      setReadingBusy(false);
+      renderReadingHistory();
+      toast(result.failed ? `《${entry.title || '未命名文章'}》已重新翻译，但有 ${result.failed} 处暂未成功` : `《${entry.title || '未命名文章'}》已重新翻译为简体中文`, result.failed ? 'warning' : 'success', 4200);
+    } catch (error) {
+      state.reading.busy = false;
+      state.reading.error = error.message || '重新翻译失败，请稍后重试';
+      setReadingBusy(false);
+      toast(state.reading.error, 'error', 5200);
+    }
+  }
+
+  async function retranslateCurrentReading() {
+    if (state.reading.busy) return;
+    if (!state.reading.analysis) {
+      toast('还没有可重新翻译的文章', 'info');
+      return;
+    }
+    if (state.reading.activeId && state.reading.history.some((entry) => entry.id === state.reading.activeId)) {
+      await retranslateReadingHistoryEntry(state.reading.activeId);
+      return;
+    }
+    setReadingBusy(true, '正在重新翻译当前文章…');
+    renderReadingReport();
+    try {
+      const result = await retranslateReadingAnalysis(state.reading.analysis);
+      state.reading.analysis = result.analysis;
+      state.reading.busy = false;
+      setReadingBusy(false);
+      toast(result.failed ? `已重新翻译，但有 ${result.failed} 处暂未成功` : '当前文章已重新翻译为简体中文', result.failed ? 'warning' : 'success', 4200);
+    } catch (error) {
+      state.reading.busy = false;
+      state.reading.error = error.message || '重新翻译失败，请稍后重试';
+      setReadingBusy(false);
+      toast(state.reading.error, 'error', 5200);
+    }
+  }
+
+  async function retranslateAllReadingHistory() {
+    ensureReadingHistoryLoaded();
+    if (state.reading.busy) {
+      toast('当前已有文章正在翻译，请稍候', 'info');
+      return;
+    }
+    const entries = [...state.reading.history];
+    if (!entries.length) {
+      toast('还没有已保存的文章', 'info');
+      return;
+    }
+    state.reading.busy = true;
+    state.reading.error = '';
+    setReadingBusy(true, `开始重新翻译 ${entries.length} 篇已保存文章…`);
+    renderReadingReport();
+    let failed = 0;
+    let translatedCount = 0;
+    try {
+      for (let index = 0; index < entries.length; index += 1) {
+        const entry = entries[index];
+        const status = $('#readingReportStatus');
+        const progressText = $('#readingProgressText');
+        if (status) status.textContent = `重译中 ${index + 1}/${entries.length}`;
+        if (progressText) progressText.textContent = `正在重新翻译《${entry.title || '未命名文章'}》(${index + 1}/${entries.length})…`;
+        try {
+          const result = await retranslateReadingAnalysis(entry.analysis);
+          entry.analysis = result.analysis;
+          entry.updatedAt = new Date().toISOString();
+          failed += result.failed;
+          translatedCount += 1;
+          persistReadingHistory();
+          renderReadingHistory();
+        } catch (error) {
+          failed += 1;
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 100));
+      }
+      const activeEntry = state.reading.history.find((entry) => entry.id === state.reading.activeId);
+      if (activeEntry) state.reading.analysis = activeEntry.analysis;
+      state.reading.busy = false;
+      setReadingBusy(false);
+      renderReadingHistory();
+      toast(failed ? `已重译 ${translatedCount} 篇，仍有 ${failed} 处翻译未成功` : `已重新翻译全部 ${entries.length} 篇已保存文章`, failed ? 'warning' : 'success', 4800);
+    } catch (error) {
+      state.reading.busy = false;
+      state.reading.error = error.message || '批量重新翻译失败';
+      setReadingBusy(false);
+      renderReadingHistory();
+      toast(state.reading.error, 'error', 5200);
+    }
+  }
+
+
   function updateReadingWordCount() {
     const input = $('#readingInput');
     if (!input) return;
@@ -3499,6 +3649,8 @@
     if (label) label.textContent = busy ? '正在分析…' : '开始理解文章';
     if (progress) progress.classList.toggle('hidden', !busy);
     if (progressText && message) progressText.textContent = message;
+    const retranslateAll = $('#readingRetranslateAllBtn');
+    if (retranslateAll) retranslateAll.disabled = busy || !state.reading.history.length;
     if (!busy) renderReadingReport();
   }
 
@@ -3655,7 +3807,10 @@
     return `<div class="report-block">
       <p class="report-subtitle">${icon('link')}全文中文翻译</p>
       <div class="report-text model-essay-text reading-translation-text">${paragraphs}</div>
-      <div class="reading-copy-row"><button class="btn btn-primary" type="button" data-action="reading-copy" data-field="translation">${icon('copy')}复制全文翻译</button></div>
+      <div class="reading-copy-row">
+        <button class="btn btn-primary" type="button" data-action="reading-copy" data-field="translation">${icon('copy')}复制全文翻译</button>
+        <button class="btn btn-secondary" type="button" data-action="reading-retranslate-current">${icon('refresh')}重新翻译</button>
+      </div>
     </div>`;
   }
 
@@ -3854,6 +4009,15 @@
         break;
       case 'reading-open':
         openReadingHistoryEntry(element.dataset.readingId);
+        break;
+      case 'reading-retranslate':
+        await retranslateReadingHistoryEntry(element.dataset.readingId);
+        break;
+      case 'reading-retranslate-current':
+        await retranslateCurrentReading();
+        break;
+      case 'reading-retranslate-all':
+        await retranslateAllReadingHistory();
         break;
       case 'reading-delete':
         requestDeleteReadingHistoryEntry(element.dataset.readingId);
