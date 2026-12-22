@@ -2020,7 +2020,7 @@
     },
     environment: {
       label: '环境与可持续',
-      keywords: ['environment', 'pollution', 'climate', 'energy', 'plastic', 'waste', 'green', 'carbon', 'recycle', 'sustainable', 'nature', 'water', '环境', '污染', '能源', '塑料', '垃圾', '低碳', '环保'],
+      keywords: ['environment', 'environmental protection', 'protect the environment', 'pollution', 'climate', 'energy', 'plastic', 'waste', 'green', 'carbon', 'recycle', 'sustainable', 'nature', 'water', '环境', '环境保护', '污染', '能源', '塑料', '垃圾', '低碳', '环保'],
       angleZh: '环境与可持续：个人习惯、公共政策与绿色发展',
       intro: 'It concerns how individual habits and public policies can protect the natural environment.',
       point1: 'small everyday actions can reduce waste and save energy when they are turned into lasting habits.',
@@ -2033,7 +2033,7 @@
     },
     health: {
       label: '健康与生活',
-      keywords: ['health', 'exercise', 'sport', 'sleep', 'diet', 'food', 'stress', 'mental', 'smoking', 'obesity', 'medical', 'hospital', '健康', '运动', '睡眠', '饮食', '压力', '心理', '吸烟', '肥胖'],
+      keywords: ['health', 'mental health', 'physical health', 'exercise', 'sport', 'sleep', 'diet', 'food', 'stress', 'mental', 'smoking', 'obesity', 'medical', 'hospital', '健康', '心理健康', '运动', '睡眠', '饮食', '压力', '心理', '吸烟', '肥胖'],
       angleZh: '健康与生活：身体状态、心理压力和生活方式',
       intro: 'It is closely related to physical well-being, mental health, and the quality of college life.',
       point1: 'healthy habits can improve energy, concentration, and resistance to stress.',
@@ -2097,7 +2097,7 @@
       for (const keyword of theme.keywords) {
         const k = keyword.toLowerCase();
         const matched = /^[a-z]{1,3}$/.test(k) ? new RegExp(`\\b${k}\\b`).test(lower) : lower.includes(k);
-        if (matched) score += k.length <= 3 ? 2 : 1;
+        if (matched) score += k.includes(' ') ? 3 : (k.length <= 3 ? 2 : 1);
       }
       if (score > bestScore) {
         bestScore = score;
@@ -2131,6 +2131,12 @@
     }
     if (has('online learning', 'online course', 'distance learning', '线上学习', '网课')) {
       return { en: 'In my view, online learning is a valuable supplement to classroom teaching when it is carefully organized.', zh: '线上学习组织得当，是课堂教学的有益补充。' };
+    }
+    if (has('environment', 'pollution', 'climate', 'environmental', '环保', '环境')) {
+      return { en: 'In my view, protecting the environment requires both lasting personal habits and effective public policies.', zh: '保护环境需要个人长期行动与有效公共政策相结合。' };
+    }
+    if (has('mental health', 'physical health', 'health', '健康')) {
+      return { en: 'In my view, colleges should promote students\' physical and mental health through education, support services, and a healthier campus culture.', zh: '高校应通过教育、支持和健康校园文化促进学生身心健康。' };
     }
     if (has('ban', 'prohibit', 'forbid', '禁止', '取消')) {
       return { en: 'In my view, strict limits and better guidance are more practical than a total ban.', zh: '严格限制和正确引导比简单全面禁止更可行。' };
