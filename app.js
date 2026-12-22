@@ -52,6 +52,9 @@
       busy: false,
       tab: 'structure',
       error: '',
+      history: [],
+      activeId: null,
+      historyLoaded: false,
     },
     essays: {
       initialized: false,
@@ -304,7 +307,7 @@
     state.enrichResult = { successCount: 0, failed: [], message: '', kind: '' };
     state.modalWordId = null;
     state.modalWord = null;
-    state.reading = { analysis: null, busy: false, tab: 'structure', error: '' };
+    state.reading = { analysis: null, busy: false, tab: 'structure', error: '', history: [], activeId: null, historyLoaded: false };
     state.essays = {
       initialized: false, list: [], current: null, editorDate: todayString(),
       listLoading: false, listSeq: 0, loadSeq: 0, busy: false, dirty: false, reportTab: 'overview', modelDraft: null, modelEssay: null,
@@ -329,8 +332,10 @@
       if (view === 'library') {
         loadLibrary();
       } else if (view === 'reading') {
+        ensureReadingHistoryLoaded();
         updateReadingWordCount();
         renderReadingReport();
+        renderReadingHistory();
       } else if (view === 'essays') {
         if (!state.essays.initialized) {
           initializeEssays();
@@ -3270,6 +3275,141 @@
     return { results, indexByText };
   }
 
+  const READING_HISTORY_KEY = 'vocab_reading_history_v1';
+  const READING_HISTORY_LIMIT = 30;
+
+  function loadReadingHistoryFromStorage() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(READING_HISTORY_KEY) || '[]');
+      state.reading.history = Array.isArray(raw)
+        ? raw.filter((entry) => entry && entry.id && entry.analysis && typeof entry.analysis === 'object')
+        : [];
+    } catch (error) {
+      state.reading.history = [];
+    }
+    state.reading.historyLoaded = true;
+  }
+
+  function ensureReadingHistoryLoaded() {
+    if (!state.reading.historyLoaded) loadReadingHistoryFromStorage();
+    return state.reading.history;
+  }
+
+  function persistReadingHistory() {
+    let history = state.reading.history.slice(0, READING_HISTORY_LIMIT);
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      try {
+        localStorage.setItem(READING_HISTORY_KEY, JSON.stringify(history));
+        state.reading.history = history;
+        return true;
+      } catch (error) {
+        if (history.length <= 1) break;
+        history = history.slice(0, -Math.max(1, Math.ceil(history.length / 4)));
+      }
+    }
+    state.reading.history = history;
+    return false;
+  }
+
+  function saveReadingAnalysisToHistory(analysis) {
+    ensureReadingHistoryLoaded();
+    const text = String(analysis.text || '').trim();
+    const now = new Date().toISOString();
+    const existing = state.reading.history.find((entry) => String(entry.text || '').trim() === text);
+    const id = existing?.id || `r-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const entry = {
+      id,
+      title: String(analysis.title || '未命名文章').trim() || '未命名文章',
+      text,
+      createdAt: existing?.createdAt || now,
+      updatedAt: now,
+      analysis,
+    };
+    if (existing) {
+      const index = state.reading.history.indexOf(existing);
+      state.reading.history[index] = entry;
+    } else {
+      state.reading.history.unshift(entry);
+    }
+    state.reading.activeId = id;
+    persistReadingHistory();
+    renderReadingHistory();
+    return entry;
+  }
+
+  function renderReadingHistory() {
+    const list = $('#readingHistoryList');
+    const count = $('#readingHistoryCount');
+    if (!list) return;
+    ensureReadingHistoryLoaded();
+    const history = state.reading.history;
+    if (count) count.textContent = `${history.length} 篇`;
+    if (!history.length) {
+      list.innerHTML = '<div class="reading-history-empty">还没有保存的文章。粘贴文章并完成一次分析后，这里会自动保存历史记录。</div>';
+      return;
+    }
+    list.innerHTML = history.map((entry) => {
+      const metrics = entry.analysis?.metrics || {};
+      const active = entry.id === state.reading.activeId ? ' active' : '';
+      const excerpt = String(entry.text || '').replace(/\s+/g, ' ').slice(0, 150);
+      return `<article class="reading-history-item${active}">
+        <div class="reading-history-info">
+          <h3>${esc(entry.title || '未命名文章')}</h3>
+          <p class="reading-history-meta">${esc(formatEssayUpdatedAt(entry.updatedAt) || '刚刚')} · ${Number(metrics.wordCount || 0)} 词 · ${Number(metrics.paragraphCount || 0)} 段 · ${esc(metrics.difficulty || '')}</p>
+          <p class="reading-history-excerpt">${esc(excerpt)}${String(entry.text || '').length > 150 ? '…' : ''}</p>
+        </div>
+        <div class="reading-history-actions">
+          <button class="text-button" type="button" data-action="reading-open" data-reading-id="${esc(entry.id)}">打开</button>
+          <button class="text-button danger" type="button" data-action="reading-delete" data-reading-id="${esc(entry.id)}">删除</button>
+        </div>
+      </article>`;
+    }).join('');
+  }
+
+  function openReadingHistoryEntry(id) {
+    ensureReadingHistoryLoaded();
+    const entry = state.reading.history.find((item) => item.id === id);
+    if (!entry) {
+      toast('这条历史文章已经不存在', 'warning');
+      return;
+    }
+    const input = $('#readingInput');
+    const title = $('#readingTitle');
+    if (input) input.value = entry.text || '';
+    if (title) title.value = entry.title || '';
+    state.reading.analysis = entry.analysis;
+    state.reading.activeId = entry.id;
+    state.reading.tab = 'structure';
+    state.reading.error = '';
+    state.reading.busy = false;
+    updateReadingWordCount();
+    renderReadingReport();
+    renderReadingHistory();
+    toast(`已打开历史文章《${entry.title || '未命名文章'}》`, 'success', 3000);
+    if (window.innerWidth <= 1220) {
+      window.setTimeout(() => $('.reading-report-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+    }
+  }
+
+  function requestDeleteReadingHistoryEntry(id) {
+    ensureReadingHistoryLoaded();
+    const entry = state.reading.history.find((item) => item.id === id);
+    if (!entry) return;
+    openConfirm({
+      title: `确认删除《${entry.title || '未命名文章'}》？`,
+      message: '删除后这篇已保存的精读文章和分析结果会从当前浏览器移除，无法恢复。',
+      confirmLabel: '确认删除',
+      action: async () => {
+        state.reading.history = state.reading.history.filter((item) => item.id !== id);
+        if (state.reading.activeId === id) state.reading.activeId = null;
+        persistReadingHistory();
+        renderReadingHistory();
+        toast('已删除这篇精读文章', 'success');
+      },
+    });
+  }
+
+
   function updateReadingWordCount() {
     const input = $('#readingInput');
     if (!input) return;
@@ -3322,6 +3462,7 @@
       state.reading.analysis = analysis;
       state.reading.tab = 'structure';
       state.reading.error = '';
+      saveReadingAnalysisToHistory(analysis);
       renderReadingReport();
       toast('文章分析完成，已生成观点句、复杂句、结构脉络、词汇和翻译', 'success', 4800);
     } catch (error) {
@@ -3338,7 +3479,11 @@
     const title = $('#readingTitle');
     if (input) input.value = '';
     if (title) title.value = '';
-    state.reading = { analysis: null, busy: false, tab: 'structure', error: '' };
+    state.reading.analysis = null;
+    state.reading.busy = false;
+    state.reading.tab = 'structure';
+    state.reading.error = '';
+    state.reading.activeId = null;
     updateReadingWordCount();
     setReadingBusy(false);
     renderReadingReport();
@@ -3602,6 +3747,12 @@
       case 'reading-retry':
         await handleReadingAnalyze();
         break;
+      case 'reading-open':
+        openReadingHistoryEntry(element.dataset.readingId);
+        break;
+      case 'reading-delete':
+        requestDeleteReadingHistoryEntry(element.dataset.readingId);
+        break;
       case 'essay-regrade':
         $('#essayForm').requestSubmit();
         break;
@@ -3730,7 +3881,15 @@
       loadLibrary();
     });
 
-    $('#readingInput').addEventListener('input', updateReadingWordCount);
+    $('#readingInput').addEventListener('input', () => {
+      state.reading.activeId = null;
+      updateReadingWordCount();
+      renderReadingHistory();
+    });
+    $('#readingTitle').addEventListener('input', () => {
+      state.reading.activeId = null;
+      renderReadingHistory();
+    });
     $('#readingInput').addEventListener('keydown', (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
         event.preventDefault();
