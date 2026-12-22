@@ -3394,6 +3394,19 @@
     }).join('');
   }
 
+  function simplifyReadingAnalysis(analysis) {
+    if (!analysis) return analysis;
+    const copy = JSON.parse(JSON.stringify(analysis));
+    if (copy.thesis?.zh) copy.thesis.zh = toSimplifiedChinese(copy.thesis.zh);
+    (copy.sectionTheses || []).forEach((item) => { item.zh = toSimplifiedChinese(item.zh || ''); });
+    (copy.opinions || []).forEach((item) => { item.zh = toSimplifiedChinese(item.zh || ''); });
+    (copy.complex || []).forEach((item) => { item.zh = toSimplifiedChinese(item.zh || ''); });
+    (copy.vocabulary || []).forEach((item) => { item.zh = toSimplifiedChinese(item.zh || ''); });
+    (copy.paragraphInfo || []).forEach((item) => { item.translation = toSimplifiedChinese(item.translation || ''); });
+    copy.translation = (copy.translation || []).map((item) => toSimplifiedChinese(item || ''));
+    return copy;
+  }
+
   function openReadingHistoryEntry(id) {
     ensureReadingHistoryLoaded();
     const entry = state.reading.history.find((item) => item.id === id);
@@ -3405,7 +3418,8 @@
     const title = $('#readingTitle');
     if (input) input.value = entry.text || '';
     if (title) title.value = entry.title || '';
-    state.reading.analysis = entry.analysis;
+    state.reading.analysis = simplifyReadingAnalysis(entry.analysis);
+    entry.analysis = state.reading.analysis;
     state.reading.activeId = entry.id;
     state.reading.tab = 'structure';
     state.reading.error = '';
