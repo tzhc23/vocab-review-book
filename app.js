@@ -2362,6 +2362,44 @@
     return chunks;
   }
 
+  function extractGoogleTranslation(payload) {
+    if (Array.isArray(payload)) {
+      return payload.map((item) => (Array.isArray(item) ? item.map((part) => String(part || '')).join('') : String(item || ''))).join('');
+    }
+    if (payload && typeof payload.translatedText === 'string') return payload.translatedText;
+    return '';
+  }
+
+  async function translateChunkToChinese(chunk) {
+    let firstError = null;
+    try {
+      const params = new URLSearchParams({ client: 'dict-chrome-ex', sl: 'en', tl: 'zh-CN', q: chunk });
+      const response = await fetch(`https://clients5.google.com/translate_a/t?${params.toString()}`, {
+        signal: AbortSignal.timeout(18000),
+      });
+      if (!response.ok) throw new Error(`Google 翻译请求失败（${response.status}）`);
+      const payload = await response.json();
+      const translated = toSimplifiedChinese(decodeHtmlEntities(extractGoogleTranslation(payload)).trim());
+      if (translated) return translated;
+      throw new Error('Google 翻译返回为空');
+    } catch (error) {
+      firstError = error;
+    }
+    try {
+      const params = new URLSearchParams({ q: chunk, langpair: 'en|zh-CN' });
+      const response = await fetch(`https://api.mymemory.translated.net/get?${params.toString()}`, {
+        signal: AbortSignal.timeout(18000),
+      });
+      if (!response.ok) throw new Error(`备用翻译请求失败（${response.status}）`);
+      const data = await response.json();
+      const translated = toSimplifiedChinese(decodeHtmlEntities(String(data?.responseData?.translatedText || '').trim()));
+      if (translated && !/MYMEMORY WARNING|QUERY LENGTH LIMIT|INVALID/i.test(translated)) return translated;
+      throw new Error('备用翻译暂不可用');
+    } catch (error) {
+      throw new Error(`在线翻译暂时不可用：${(firstError && firstError.message) || error.message || '请稍后重试'}`);
+    }
+  }
+
   async function translateEnglishToChinese(text) {
     const paragraphs = String(text || '').split(/\r?\n+/).map((item) => item.trim()).filter(Boolean);
     if (!paragraphs.length) throw new Error('没有可翻译的英文内容');
@@ -2370,19 +2408,8 @@
       const chunks = splitTranslationChunks(paragraph, 420);
       const parts = [];
       for (const chunk of chunks) {
-        const params = new URLSearchParams({ q: chunk, langpair: 'en|zh-CN' });
-        const response = await fetch(`https://api.mymemory.translated.net/get?${params.toString()}`, {
-          signal: AbortSignal.timeout(20000),
-        });
-        if (!response.ok) throw new Error(`翻译服务请求失败（${response.status}）`);
-        const data = await response.json();
-        const rawTranslated = decodeHtmlEntities(String(data?.responseData?.translatedText || '').trim());
-        const translated = toSimplifiedChinese(rawTranslated);
-        if (!translated || /MYMEMORY WARNING|QUERY LENGTH LIMIT|INVALID/i.test(translated)) {
-          throw new Error('在线翻译暂时不可用，请稍后重试');
-        }
-        parts.push(translated);
-        await new Promise((resolve) => window.setTimeout(resolve, 180));
+        parts.push(await translateChunkToChinese(chunk));
+        await new Promise((resolve) => window.setTimeout(resolve, 120));
       }
       translatedParagraphs.push(parts.join(''));
     }
