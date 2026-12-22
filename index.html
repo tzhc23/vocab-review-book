@@ -85,6 +85,9 @@
         <button class="nav-item" type="button" data-view="library">
           <svg class="icon"><use href="#i-grid"></use></svg><span>单词库</span><i class="nav-dot"></i>
         </button>
+        <button class="nav-item" type="button" data-view="reading">
+          <svg class="icon"><use href="#i-file"></use></svg><span>理解文章</span><i class="nav-dot"></i>
+        </button>
         <button class="nav-item" type="button" data-view="essays">
           <svg class="icon"><use href="#i-edit"></use></svg><span>每日作文</span><i class="nav-dot"></i>
         </button>
@@ -355,6 +358,56 @@
           </section>
         </section>
 
+        <section id="view-reading" class="view" data-view-panel="reading" aria-labelledby="pageTitle">
+          <div class="section-heading reading-page-head">
+            <div>
+              <p class="eyebrow">DEEP READING</p>
+              <h2>理解文章</h2>
+              <p>粘贴长篇文章，自动总结观点句、复杂句、结构脉络和重点词汇，并生成中文翻译。</p>
+            </div>
+          </div>
+          <div class="reading-grid">
+            <section class="panel reading-input-card">
+              <div class="panel-heading">
+                <div>
+                  <span class="step-label">01 · 输入文章</span>
+                  <h2>粘贴英文文章</h2>
+                  <p>支持长篇文章；保留段落换行，结构脉络会更准确。</p>
+                </div>
+              </div>
+              <div class="essay-field reading-title-field">
+                <label for="readingTitle">文章标题（可选）</label>
+                <input id="readingTitle" type="text" maxlength="300" autocomplete="off" placeholder="例如：The Value of Reading">
+              </div>
+              <div class="essay-textarea-wrap reading-textarea-wrap">
+                <label class="sr-only" for="readingInput">英文文章正文</label>
+                <textarea id="readingInput" rows="24" maxlength="40000" spellcheck="false" placeholder="在这里粘贴完整英文文章……"></textarea>
+                <div class="essay-textarea-foot">
+                  <span id="readingWordCount">0 词 · 0 段</span>
+                  <span>观点句 · 复杂句 · 结构脉络 · 重点词汇 · 全文翻译</span>
+                </div>
+              </div>
+              <div class="essay-form-actions reading-actions">
+                <button id="readingAnalyzeBtn" class="btn btn-primary btn-large" type="button"><svg class="icon"><use href="#i-spark"></use></svg><span id="readingAnalyzeBtnText">开始理解文章</span></button>
+                <button id="readingClearBtn" class="btn btn-secondary btn-large" type="button"><svg class="icon"><use href="#i-trash"></use></svg>清空</button>
+              </div>
+              <div id="readingProgress" class="lookup-progress hidden" role="status" aria-live="polite">
+                <span class="mini-spinner"></span><span id="readingProgressText">正在分析文章…</span>
+              </div>
+            </section>
+            <section class="panel reading-report-card">
+              <div class="report-panel-head">
+                <div>
+                  <span class="step-label">02 · 精读</span>
+                  <h2>文章分析报告</h2>
+                </div>
+                <span id="readingReportStatus" class="count-pill">等待分析</span>
+              </div>
+              <div id="readingReport" class="reading-report" aria-live="polite"></div>
+            </section>
+          </div>
+        </section>
+
         <section id="view-review" class="view" data-view-panel="review" aria-labelledby="pageTitle">
           <div class="section-heading review-heading">
             <div>
@@ -376,6 +429,7 @@
     <nav class="mobile-nav" aria-label="移动端导航">
       <button class="mobile-nav-item active" type="button" data-view="today"><svg class="icon"><use href="#i-plus"></use></svg><span>录入</span></button>
       <button class="mobile-nav-item" type="button" data-view="library"><svg class="icon"><use href="#i-grid"></use></svg><span>词库</span></button>
+      <button class="mobile-nav-item" type="button" data-view="reading"><svg class="icon"><use href="#i-file"></use></svg><span>精读</span></button>
       <button class="mobile-nav-item" type="button" data-view="essays"><svg class="icon"><use href="#i-edit"></use></svg><span>作文</span></button>
       <button class="mobile-nav-item" type="button" data-view="review"><svg class="icon"><use href="#i-spark"></use></svg><span>复习</span><i id="mobileDueDot" class="mobile-dot hidden">0</i></button>
     </nav>

@@ -4,6 +4,7 @@
   const VIEW_META = {
     today: { title: '今日录入', eyebrow: 'DAILY NOTES' },
     library: { title: '单词库', eyebrow: 'YOUR COLLECTION' },
+    reading: { title: '理解文章', eyebrow: 'DEEP READING' },
     essays: { title: '每日作文', eyebrow: 'CET-4 WRITING' },
     review: { title: '期末冲刺', eyebrow: 'FINAL SPRINT' },
   };
@@ -46,6 +47,12 @@
     spellingCorrect: null,
     spellingAnswer: '',
     spellingHint: false,
+    reading: {
+      analysis: null,
+      busy: false,
+      tab: 'structure',
+      error: '',
+    },
     essays: {
       initialized: false,
       list: [],
@@ -297,6 +304,7 @@
     state.enrichResult = { successCount: 0, failed: [], message: '', kind: '' };
     state.modalWordId = null;
     state.modalWord = null;
+    state.reading = { analysis: null, busy: false, tab: 'structure', error: '' };
     state.essays = {
       initialized: false, list: [], current: null, editorDate: todayString(),
       listLoading: false, listSeq: 0, loadSeq: 0, busy: false, dirty: false, reportTab: 'overview', modelDraft: null, modelEssay: null,
@@ -320,6 +328,9 @@
       window.scrollTo({ top: 0, behavior: 'smooth' });
       if (view === 'library') {
         loadLibrary();
+      } else if (view === 'reading') {
+        updateReadingWordCount();
+        renderReadingReport();
       } else if (view === 'essays') {
         if (!state.essays.initialized) {
           initializeEssays();
@@ -2987,6 +2998,508 @@
     }
   }
 
+  // -----------------------------------------------------------------------
+  // Deep reading: viewpoint sentences, complex sentences, structure, vocabulary
+  // -----------------------------------------------------------------------
+
+  const READING_STOPWORDS = new Set([
+    ...ESSAY_TITLE_STOPWORDS,
+    'about', 'above', 'after', 'again', 'against', 'all', 'almost', 'along', 'already', 'also', 'although',
+    'always', 'among', 'another', 'any', 'because', 'before', 'being', 'below', 'between', 'both', 'but',
+    'came', 'come', 'could', 'day', 'did', 'does', 'done', 'down', 'during', 'each', 'even', 'every', 'few',
+    'first', 'for', 'from', 'further', 'get', 'give', 'given', 'go', 'going', 'good', 'got', 'great', 'had',
+    'has', 'have', 'having', 'her', 'here', 'hers', 'high', 'him', 'his', 'how', 'however', 'if', 'into',
+    'its', 'just', 'know', 'last', 'less', 'let', 'like', 'little', 'long', 'look', 'made', 'make', 'many',
+    'may', 'me', 'might', 'more', 'most', 'much', 'must', 'my', 'near', 'need', 'never', 'new', 'next', 'no',
+    'not', 'now', 'of', 'off', 'often', 'on', 'once', 'one', 'only', 'or', 'other', 'our', 'out', 'over',
+    'own', 'part', 'per', 'put', 'quite', 'rather', 'really', 'said', 'same', 'say', 'see', 'seem', 'several',
+    'she', 'should', 'show', 'since', 'some', 'still', 'such', 'take', 'than', 'that', 'the', 'their', 'them',
+    'then', 'there', 'these', 'they', 'thing', 'things', 'think', 'this', 'those', 'though', 'through', 'thus',
+    'time', 'to', 'too', 'two', 'under', 'until', 'up', 'upon', 'us', 'use', 'used', 'using', 'very', 'want',
+    'was', 'way', 'we', 'well', 'were', 'what', 'when', 'where', 'whether', 'which', 'while', 'who', 'whole',
+    'whom', 'whose', 'why', 'will', 'with', 'within', 'without', 'would', 'year', 'years', 'you', 'your'
+  ]);
+
+  const READING_ACADEMIC_WORDS = new Set([
+    'significant', 'significance', 'essential', 'crucial', 'necessary', 'important', 'vital', 'beneficial', 'harmful',
+    'advantage', 'disadvantage', 'benefit', 'drawback', 'influence', 'impact', 'consequence', 'phenomenon', 'perspective',
+    'evidence', 'demonstrate', 'illustrate', 'indicate', 'suggest', 'emphasize', 'highlight', 'analyze', 'evaluate',
+    'potential', 'effective', 'efficiency', 'strategy', 'approach', 'solution', 'measure', 'policy', 'environment',
+    'sustainable', 'technology', 'education', 'individual', 'society', 'community', 'responsibility', 'development',
+    'innovation', 'opportunity', 'challenge', 'pressure', 'motivation', 'cultivate', 'promote', 'encourage', 'ensure',
+    'maintain', 'improve', 'contribute', 'participate', 'cooperation', 'competition', 'communication', 'awareness'
+  ]);
+
+  function readingSentences(text) {
+    const normalized = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!normalized) return [];
+    const matches = normalized.match(/[^.!?]+(?:[.!?]+|$)/g) || [normalized];
+    return matches
+      .map((item) => item.trim())
+      .filter((item) => item.length > 2 && /[A-Za-z]/.test(item));
+  }
+
+  function readingParagraphs(text) {
+    const raw = String(text || '').replace(/\r\n?/g, '\n').trim();
+    if (!raw) return [];
+    let paragraphs = raw.split(/\n\s*\n+/).map((item) => item.trim()).filter(Boolean);
+    if (paragraphs.length === 1) {
+      const lines = raw.split(/\n+/).map((item) => item.trim()).filter(Boolean);
+      if (lines.length > 1) paragraphs = lines;
+    }
+    if (paragraphs.length === 1) {
+      const sentences = readingSentences(paragraphs[0]);
+      if (sentences.length > 8) {
+        const chunks = [];
+        for (let index = 0; index < sentences.length; index += 4) {
+          chunks.push(sentences.slice(index, index + 4).join(' '));
+        }
+        paragraphs = chunks;
+      }
+    }
+    return paragraphs;
+  }
+
+  function readingRoleForParagraph(paragraph, index, total) {
+    const lower = String(paragraph || '').toLowerCase();
+    if (index === 0) return /[?？]/.test(paragraph) ? '提出问题' : '引入背景';
+    if (index === total - 1 && /\b(in conclusion|to conclude|in summary|all in all|overall|therefore|thus)\b/.test(lower)) return '结论总结';
+    if (/\b(in conclusion|to conclude|in summary|all in all|overall)\b/.test(lower)) return '结论总结';
+    if (/\b(however|but|yet|although|though|nevertheless|nonetheless|on the other hand|whereas)\b/.test(lower)) return '转折让步';
+    if (/\b(for example|for instance|such as|according to|a case in point|take .* as an example)\b/.test(lower)) return '举例论证';
+    if (/\b(because|since|therefore|as a result|consequently|due to|lead to|cause)\b/.test(lower)) return '因果分析';
+    if (/\b(i believe|i think|in my view|from my perspective|argue that|believe that|should|must|it is clear)\b/.test(lower)) return '观点表达';
+    return '展开论证';
+  }
+
+  function readingOpinionScore(sentence) {
+    const text = String(sentence || '');
+    const lower = text.toLowerCase();
+    let score = 0;
+    if (/\b(i believe|i think|in my view|from my perspective|the author (?:argues|believes|claims|suggests)|this (?:shows|suggests|demonstrates)|it is (?:clear|obvious|evident)|the key (?:is|lies)|in conclusion|to conclude|in summary|therefore)\b/i.test(lower)) score += 4;
+    if (/\b(should|must|ought to|need to|have to|important|essential|crucial|necessary|significant|vital|believe|argue|claim|suggest|emphasize|point out|beneficial|harmful|advantage|disadvantage)\b/i.test(lower)) score += 2;
+    if (/^(this|these|therefore|however|moreover|in conclusion|as a result)\b/i.test(text.trim())) score += 1;
+    if (/\b(best|worse|better|most|least|key|main|major|critical)\b/i.test(lower)) score += 1;
+    return score;
+  }
+
+  function readingComplexProfile(sentence) {
+    const text = String(sentence || '');
+    const lower = text.toLowerCase();
+    const wordCount = countEnglishWords(text);
+    const profiles = [];
+    if (/\b(although|though|even though|while|whereas|despite|in spite of)\b/i.test(lower)) {
+      profiles.push({ type: '让步/对比从句', hint: '先找主句，再把 although/though/while/whereas 引导的让步或对比部分单独划出。' });
+    }
+    if (/\b(which|who|whom|whose)\b/i.test(lower) || (/\bthat\b/i.test(lower) && /\b(show|suggest|believe|argue|claim|evidence|fact|idea|view|reason|result)\b/i.test(lower))) {
+      profiles.push({ type: '定语/名词性从句', hint: '先确定主句主语和谓语，再把 which/who/that 引导的从句看作修饰或宾语成分。' });
+    }
+    if (/\b(because|since|as a result|therefore|consequently|so that|due to)\b/i.test(lower)) {
+      profiles.push({ type: '因果/结果关系', hint: '先找结果主句，再找 because/since/therefore/as a result 等表示原因或结果的连接部分。' });
+    }
+    if (/\b(if|unless|provided that|as long as)\b/i.test(lower)) {
+      profiles.push({ type: '条件状语从句', hint: '把 if/unless 引导的条件部分先括起来，剩下的通常是主句。' });
+    }
+    if (/\b(when|whenever|before|after|until|as soon as)\b/i.test(lower)) {
+      profiles.push({ type: '时间状语从句', hint: '先找主句动作，再看 when/before/after/until 等时间从句修饰了什么。' });
+    }
+    if (/\b(not only|but also|either|neither|both|and|but|yet|however)\b/i.test(lower) || text.includes(';')) {
+      profiles.push({ type: '并列/转折复合句', hint: '按连接词或分号切成两个分句，分别找每个分句的主谓结构。' });
+    }
+    if (!profiles.length && wordCount >= 24) {
+      profiles.push({ type: '多重修饰长句', hint: '先删除介词短语、分词短语和插入语，找到最核心的主谓宾结构。' });
+    }
+    const score = profiles.length * 2 + (wordCount >= 25 ? 2 : 0) + (wordCount >= 36 ? 1 : 0) + ((text.match(/,/g) || []).length >= 2 ? 1 : 0) + (text.includes(';') ? 2 : 0);
+    return { profiles, score, wordCount };
+  }
+
+  function readingLemma(word) {
+    let value = String(word || '').toLowerCase();
+    if (value.length > 4 && value.endsWith('ies')) return value.slice(0, -3) + 'y';
+    if (value.length > 5 && value.endsWith('ing')) return value.slice(0, -3);
+    if (value.length > 4 && value.endsWith('ed')) return value.slice(0, -2);
+    if (value.length > 4 && value.endsWith('es')) return value.slice(0, -2);
+    if (value.length > 3 && value.endsWith('s') && !value.endsWith('ss')) return value.slice(0, -1);
+    return value;
+  }
+
+  function readingKeyVocabulary(paragraphs) {
+    const counts = new Map();
+    const forms = new Map();
+    for (const paragraph of paragraphs) {
+      const tokens = String(paragraph).match(/[A-Za-z][A-Za-z'\-]{3,}/g) || [];
+      for (const token of tokens) {
+        const lower = token.toLowerCase().replace(/^['\-]+|['\-]+$/g, '');
+        const lemma = readingLemma(lower);
+        if (lemma.length < 4 || READING_STOPWORDS.has(lemma) || READING_STOPWORDS.has(lower)) continue;
+        counts.set(lemma, (counts.get(lemma) || 0) + 1);
+        if (!forms.has(lemma)) forms.set(lemma, lower);
+      }
+    }
+    const ranked = [...counts.entries()].map(([word, count]) => {
+      const display = forms.get(word) || word;
+      const score = count * 3 + (word.length >= 8 ? 2 : 1) + (READING_ACADEMIC_WORDS.has(word) ? 3 : 0);
+      return { word: display, lemma: word, count, score };
+    }).sort((a, b) => b.score - a.score || b.count - a.count || b.word.length - a.word.length);
+    return ranked.slice(0, 12);
+  }
+
+  function readingAnalyzeText(title, text) {
+    const paragraphs = readingParagraphs(text);
+    const paragraphTexts = paragraphs.map((paragraph) => String(paragraph).replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const sentenceEntries = [];
+    paragraphTexts.forEach((paragraph, paragraphIndex) => {
+      readingSentences(paragraph).forEach((sentence, localIndex) => {
+        sentenceEntries.push({ text: sentence, paragraphIndex, localIndex });
+      });
+    });
+    const allSentences = sentenceEntries.map((item) => item.text);
+    const wordCount = countEnglishWords(text);
+    const averageSentenceLength = allSentences.length ? Math.round((wordCount / allSentences.length) * 10) / 10 : 0;
+    const tokens = String(text).match(/[A-Za-z]+/g) || [];
+    const longWordRatio = tokens.length ? tokens.filter((word) => word.length >= 8).length / tokens.length : 0;
+    const difficulty = averageSentenceLength >= 24 || longWordRatio >= 0.32
+      ? '较难'
+      : (averageSentenceLength >= 17 || longWordRatio >= 0.22 ? '中等' : '基础');
+
+    const paragraphInfo = paragraphTexts.map((paragraph, index) => {
+      const sentences = readingSentences(paragraph);
+      const keySentence = sentences[0] || paragraph.slice(0, 220);
+      return {
+        number: index + 1,
+        role: readingRoleForParagraph(paragraph, index, paragraphTexts.length),
+        keySentence,
+        wordCount: countEnglishWords(paragraph),
+        text: paragraph,
+        translation: '',
+      };
+    });
+
+    const opinionCandidates = sentenceEntries.map((entry, index) => ({
+      ...entry,
+      order: index,
+      score: readingOpinionScore(entry.text),
+    })).filter((entry) => entry.score >= 2);
+    let selectedOpinions = opinionCandidates.sort((a, b) => b.score - a.score || a.order - b.order).slice(0, 6);
+    if (selectedOpinions.length < 2) {
+      const fallback = paragraphInfo.map((item, index) => ({ text: item.keySentence, paragraphIndex: index, localIndex: 0, order: index, score: 1 }));
+      const seen = new Set(selectedOpinions.map((item) => item.text));
+      for (const item of fallback) {
+        if (!seen.has(item.text)) selectedOpinions.push(item);
+        if (selectedOpinions.length >= 4) break;
+      }
+    }
+    selectedOpinions = selectedOpinions.sort((a, b) => a.order - b.order).map((item) => ({
+      en: item.text,
+      paragraph: item.paragraphIndex + 1,
+      reason: readingOpinionScore(item.text) >= 4 ? '含明确立场或结论表达' : '含判断、建议或价值评价',
+      zh: '',
+    }));
+
+    const complexRanked = sentenceEntries.map((entry, index) => {
+      const profile = readingComplexProfile(entry.text);
+      return { ...entry, order: index, ...profile };
+    }).filter((entry) => entry.score >= 3).sort((a, b) => b.score - a.score || a.order - b.order).slice(0, 5);
+    if (complexRanked.length < 3) {
+      const existing = new Set(complexRanked.map((item) => item.text));
+      const extras = sentenceEntries.map((entry, index) => ({ ...entry, order: index, ...readingComplexProfile(entry.text) }))
+        .filter((entry) => !existing.has(entry.text))
+        .sort((a, b) => b.wordCount - a.wordCount || a.order - b.order)
+        .slice(0, 3 - complexRanked.length);
+      complexRanked.push(...extras);
+    }
+    const complexSentences = complexRanked.sort((a, b) => a.order - b.order).map((item) => ({
+      en: item.text,
+      paragraph: item.paragraphIndex + 1,
+      type: item.profiles.map((profile) => profile.type).join(' / ') || '长句',
+      hint: item.profiles.map((profile) => profile.hint).join(' '),
+      zh: '',
+      wordCount: item.wordCount,
+    }));
+
+    const vocab = readingKeyVocabulary(paragraphTexts).map((item) => ({ ...item, zh: '' }));
+    const roles = paragraphInfo.map((item) => item.role);
+    return {
+      title: String(title || '').trim() || '未命名文章',
+      text: String(text || '').trim(),
+      paragraphs: paragraphTexts,
+      paragraphInfo,
+      roles,
+      flow: roles.join(' → '),
+      opinions: selectedOpinions,
+      complex: complexSentences,
+      vocabulary: vocab,
+      translation: paragraphTexts.map(() => ''),
+      metrics: {
+        wordCount,
+        paragraphCount: paragraphTexts.length,
+        sentenceCount: allSentences.length,
+        averageSentenceLength,
+        difficulty,
+        longWordRatio: Math.round(longWordRatio * 100),
+      },
+      generatedAt: new Date().toISOString(),
+    };
+  }
+
+  async function readingTranslateMany(items, concurrency = 3) {
+    const unique = [];
+    const indexByText = new Map();
+    for (const item of items) {
+      const text = String(item || '').trim();
+      if (!text || indexByText.has(text)) continue;
+      indexByText.set(text, unique.length);
+      unique.push(text);
+    }
+    const results = new Array(unique.length).fill('');
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < unique.length) {
+        const index = cursor;
+        cursor += 1;
+        const text = unique[index];
+        try {
+          results[index] = await translateEnglishToChinese(text);
+        } catch (error) {
+          results[index] = `翻译暂不可用：${error.message || '请稍后重试'}`;
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 120));
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(concurrency, unique.length) }, () => worker()));
+    return { results, indexByText };
+  }
+
+  function updateReadingWordCount() {
+    const input = $('#readingInput');
+    if (!input) return;
+    const text = input.value || '';
+    const words = countEnglishWords(text);
+    const paragraphs = readingParagraphs(text).length;
+    const target = $('#readingWordCount');
+    if (target) target.textContent = `${words} 词 · ${paragraphs} 段`;
+  }
+
+  function setReadingBusy(busy, message = '') {
+    state.reading.busy = busy;
+    const button = $('#readingAnalyzeBtn');
+    const label = $('#readingAnalyzeBtnText');
+    const progress = $('#readingProgress');
+    const progressText = $('#readingProgressText');
+    if (button) button.disabled = busy;
+    if (label) label.textContent = busy ? '正在分析…' : '开始理解文章';
+    if (progress) progress.classList.toggle('hidden', !busy);
+    if (progressText && message) progressText.textContent = message;
+    if (!busy) renderReadingReport();
+  }
+
+  async function handleReadingAnalyze() {
+    if (state.reading.busy) return;
+    const text = String($('#readingInput')?.value || '').trim();
+    const title = String($('#readingTitle')?.value || '').trim();
+    if (countEnglishWords(text) < 25) {
+      toast('请先粘贴至少 25 个英文单词的文章', 'error');
+      $('#readingInput')?.focus();
+      return;
+    }
+    setReadingBusy(true, '正在梳理文章结构、提取观点句和复杂句…');
+    state.reading.error = '';
+    try {
+      const analysis = readingAnalyzeText(title, text);
+      const items = [
+        ...analysis.paragraphs,
+        ...analysis.opinions.map((item) => item.en),
+        ...analysis.complex.map((item) => item.en),
+        ...analysis.vocabulary.map((item) => item.word),
+      ];
+      const { results, indexByText } = await readingTranslateMany(items, 3);
+      const translated = (value) => results[indexByText.get(String(value || '').trim())] || '';
+      analysis.paragraphInfo.forEach((item) => { item.translation = translated(item.text); });
+      analysis.opinions.forEach((item) => { item.zh = translated(item.en); });
+      analysis.complex.forEach((item) => { item.zh = translated(item.en); });
+      analysis.vocabulary.forEach((item) => { item.zh = translated(item.word); });
+      analysis.translation = analysis.paragraphs.map((paragraph) => translated(paragraph));
+      state.reading.analysis = analysis;
+      state.reading.tab = 'structure';
+      state.reading.error = '';
+      renderReadingReport();
+      toast('文章分析完成，已生成观点句、复杂句、结构脉络、词汇和翻译', 'success', 4800);
+    } catch (error) {
+      state.reading.error = error.message || '文章分析失败，请稍后重试';
+      renderReadingReport();
+      toast(state.reading.error, 'warning', 5200);
+    } finally {
+      setReadingBusy(false);
+    }
+  }
+
+  function handleReadingClear() {
+    const input = $('#readingInput');
+    const title = $('#readingTitle');
+    if (input) input.value = '';
+    if (title) title.value = '';
+    state.reading = { analysis: null, busy: false, tab: 'structure', error: '' };
+    updateReadingWordCount();
+    setReadingBusy(false);
+    renderReadingReport();
+  }
+
+  function readingStructureHtml(analysis) {
+    const flow = analysis.paragraphInfo.map((item) => `<span class="reading-flow-chip">${esc(item.role)}</span>`).join('<span class="reading-flow-arrow">→</span>');
+    const cards = analysis.paragraphInfo.map((item) => {
+      const zh = String(item.translation || '').trim();
+      const shortZh = zh.length > 150 ? `${zh.slice(0, 150)}…` : zh;
+      return `<article class="reading-paragraph">
+        <div class="reading-paragraph-head"><strong>第 ${item.number} 段 · ${esc(item.role)}</strong><span>${item.wordCount} 词</span></div>
+        <p class="reading-key-sentence">${esc(item.keySentence)}</p>
+        <p class="reading-paragraph-zh">${esc(shortZh || '段落翻译暂不可用')}</p>
+      </article>`;
+    }).join('');
+    return `<div class="report-block">
+      <p class="report-subtitle">${icon('spark')}文章结构脉络</p>
+      <div class="reading-flow">${flow || '<span class="reading-flow-chip">整体论证</span>'}</div>
+      ${cards}
+      <div class="reading-copy-row"><button class="btn btn-secondary" type="button" data-action="reading-copy" data-field="structure">${icon('copy')}复制结构脉络</button></div>
+    </div>`;
+  }
+
+  function readingOpinionsHtml(analysis) {
+    if (!analysis.opinions.length) return '<p class="report-note">没有识别到明显观点句，可以点击“重新分析”再试一次。</p>';
+    const cards = analysis.opinions.map((item, index) => `<article class="reading-sentence-card opinion">
+      <div class="reading-card-head"><span class="reading-tag">观点句 ${index + 1} · 第 ${item.paragraph} 段</span><span>${esc(item.reason || '')}</span></div>
+      <p class="reading-sentence-en">${esc(item.en)}</p>
+      <p class="reading-sentence-zh">${esc(item.zh || '翻译暂不可用')}</p>
+    </article>`).join('');
+    return `<div class="report-block">
+      <p class="report-subtitle">${icon('file')}观点句（中英对照）</p>
+      ${cards}
+      <div class="reading-copy-row"><button class="btn btn-secondary" type="button" data-action="reading-copy" data-field="opinions">${icon('copy')}复制观点句</button></div>
+    </div>`;
+  }
+
+  function readingComplexHtml(analysis) {
+    if (!analysis.complex.length) return '<p class="report-note">没有识别到明显复杂句，可以点击“重新分析”再试一次。</p>';
+    const cards = analysis.complex.map((item, index) => `<article class="reading-sentence-card complex">
+      <div class="reading-card-head"><span class="reading-tag complex">复杂句 ${index + 1} · ${esc(item.type)}</span><span>第 ${item.paragraph} 段 · ${item.wordCount} 词</span></div>
+      <p class="reading-sentence-en">${esc(item.en)}</p>
+      <p class="reading-sentence-zh">${esc(item.zh || '翻译暂不可用')}</p>
+      <p class="reading-structure-hint">${esc(item.hint || '先找主谓宾主干，再处理从句和修饰成分。')}</p>
+    </article>`).join('');
+    return `<div class="report-block">
+      <p class="report-subtitle">${icon('edit')}复杂句拆解（中英对照）</p>
+      ${cards}
+      <div class="reading-copy-row"><button class="btn btn-secondary" type="button" data-action="reading-copy" data-field="complex">${icon('copy')}复制复杂句</button></div>
+    </div>`;
+  }
+
+  function readingVocabularyHtml(analysis) {
+    if (!analysis.vocabulary.length) return '<p class="report-note">没有提取到重点词汇。</p>';
+    const cards = analysis.vocabulary.map((item) => `<article class="reading-vocab-item">
+      <strong>${esc(item.word)}</strong>
+      <span>${esc(item.zh || '翻译暂不可用')}</span>
+      <small>文中出现 ${item.count} 次</small>
+    </article>`).join('');
+    return `<div class="report-block">
+      <p class="report-subtitle">${icon('book')}重点词汇</p>
+      <div class="reading-vocab-grid">${cards}</div>
+      <div class="reading-copy-row"><button class="btn btn-secondary" type="button" data-action="reading-copy" data-field="vocab">${icon('copy')}复制重点词汇</button></div>
+    </div>`;
+  }
+
+  function readingTranslationHtml(analysis) {
+    const paragraphs = analysis.translation.map((item, index) => `<p><strong>第 ${index + 1} 段</strong>　${esc(item || '翻译暂不可用')}</p>`).join('');
+    return `<div class="report-block">
+      <p class="report-subtitle">${icon('link')}全文中文翻译</p>
+      <div class="report-text model-essay-text reading-translation-text">${paragraphs}</div>
+      <div class="reading-copy-row"><button class="btn btn-primary" type="button" data-action="reading-copy" data-field="translation">${icon('copy')}复制全文翻译</button></div>
+    </div>`;
+  }
+
+  function renderReadingReport() {
+    const report = $('#readingReport');
+    const status = $('#readingReportStatus');
+    if (!report || !status) return;
+    if (state.reading.busy) {
+      status.className = 'count-pill';
+      status.textContent = '分析中';
+      report.innerHTML = '<div class="reading-report-empty"><span class="mini-spinner"></span><h3>正在理解文章</h3><p>正在梳理段落结构、识别观点句和复杂句、提取重点词汇，并生成中文翻译，请稍候。</p></div>';
+      return;
+    }
+    if (state.reading.error) {
+      status.className = 'count-pill';
+      status.textContent = '分析失败';
+      report.innerHTML = `<div class="reading-report-empty"><div class="empty-illustration">${icon('info')}</div><h3>暂时没能完成文章分析</h3><p>${esc(state.reading.error)}</p><div class="heading-actions"><button class="btn btn-primary" type="button" data-action="reading-retry">${icon('refresh')}重新分析</button></div></div>`;
+      return;
+    }
+    const analysis = state.reading.analysis;
+    if (!analysis) {
+      status.className = 'count-pill';
+      status.textContent = '等待分析';
+      report.innerHTML = `<div class="reading-report-empty"><div class="empty-illustration">${icon('file')}</div><h3>粘贴文章后开始精读</h3><p>系统会提取观点句、复杂句和重点词汇，分析段落结构与文章脉络，并附中英对照和全文翻译。</p></div>`;
+      return;
+    }
+    status.className = 'count-pill';
+    status.textContent = `已完成 · ${analysis.metrics.wordCount} 词`;
+    const tab = state.reading.tab || 'structure';
+    const tabs = [
+      ['structure', '结构脉络'], ['opinions', '观点句'], ['complex', '复杂句'], ['vocab', '重点词汇'], ['translation', '全文翻译'],
+    ];
+    let tabHtml = '';
+    if (tab === 'opinions') tabHtml = readingOpinionsHtml(analysis);
+    else if (tab === 'complex') tabHtml = readingComplexHtml(analysis);
+    else if (tab === 'vocab') tabHtml = readingVocabularyHtml(analysis);
+    else if (tab === 'translation') tabHtml = readingTranslationHtml(analysis);
+    else tabHtml = readingStructureHtml(analysis);
+    report.innerHTML = `<div class="reading-summary-grid">
+      <article class="reading-kpi"><span>文章词数</span><strong>${analysis.metrics.wordCount}</strong><small>词</small></article>
+      <article class="reading-kpi"><span>段落 / 句子</span><strong>${analysis.metrics.paragraphCount} / ${analysis.metrics.sentenceCount}</strong><small>段 / 句</small></article>
+      <article class="reading-kpi"><span>平均句长</span><strong>${analysis.metrics.averageSentenceLength}</strong><small>词 / 句</small></article>
+      <article class="reading-kpi"><span>阅读难度</span><strong>${esc(analysis.metrics.difficulty)}</strong><small>长篇精读</small></article>
+    </div>
+    <div class="report-tabs" role="tablist" aria-label="文章分析报告">
+      ${tabs.map(([key, label]) => `<button class="report-tab ${tab === key ? 'active' : ''}" type="button" data-action="reading-tab" data-tab="${key}">${label}</button>`).join('')}
+    </div>
+    <div class="report-tab-panel">${tabHtml}</div>`;
+  }
+
+  function readingCopyText(field) {
+    const analysis = state.reading.analysis;
+    if (!analysis) return '';
+    if (field === 'translation') return analysis.translation.map((item, index) => `第 ${index + 1} 段\n${item}`).join('\n\n');
+    if (field === 'opinions') return analysis.opinions.map((item, index) => `${index + 1}. ${item.en}\n${item.zh}`).join('\n\n');
+    if (field === 'complex') return analysis.complex.map((item, index) => `${index + 1}. [${item.type}] ${item.en}\n${item.zh}\n结构提示：${item.hint}`).join('\n\n');
+    if (field === 'vocab') return analysis.vocabulary.map((item) => `${item.word}：${item.zh}（出现 ${item.count} 次）`).join('\n');
+    return `结构脉络：${analysis.flow}\n\n${analysis.paragraphInfo.map((item) => `第 ${item.number} 段（${item.role}）：${item.keySentence}\n中文概括：${item.translation}`).join('\n\n')}`;
+  }
+
+  async function copyReadingReport(field) {
+    const text = readingCopyText(field);
+    if (!text) {
+      toast('还没有可复制的内容', 'warning');
+      return;
+    }
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      }
+    } catch { copied = false; }
+    if (!copied) {
+      const helper = document.createElement('textarea');
+      helper.value = text;
+      helper.setAttribute('readonly', '');
+      helper.style.position = 'fixed';
+      helper.style.left = '-9999px';
+      document.body.appendChild(helper);
+      helper.select();
+      try { copied = document.execCommand('copy'); } catch { copied = false; }
+      helper.remove();
+    }
+    toast(copied ? '文章分析内容已复制' : '浏览器阻止了复制，请手动选择文本', copied ? 'success' : 'warning');
+  }
+
+
   async function handleAction(element) {
     const action = element.dataset.action;
     const wordId = element.dataset.wordId ? Number(element.dataset.wordId) : null;
@@ -3078,6 +3591,16 @@
         break;
       case 'translate-original-essay':
         await translateOriginalEssay(true);
+        break;
+      case 'reading-tab':
+        state.reading.tab = element.dataset.tab || 'structure';
+        renderReadingReport();
+        break;
+      case 'reading-copy':
+        await copyReadingReport(element.dataset.field);
+        break;
+      case 'reading-retry':
+        await handleReadingAnalyze();
         break;
       case 'essay-regrade':
         $('#essayForm').requestSubmit();
@@ -3206,6 +3729,16 @@
       state.filters.sort = event.target.value;
       loadLibrary();
     });
+
+    $('#readingInput').addEventListener('input', updateReadingWordCount);
+    $('#readingInput').addEventListener('keydown', (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+        event.preventDefault();
+        handleReadingAnalyze();
+      }
+    });
+    $('#readingAnalyzeBtn').addEventListener('click', handleReadingAnalyze);
+    $('#readingClearBtn').addEventListener('click', handleReadingClear);
 
     $('#essayForm').addEventListener('submit', handleEssaySubmit);
     $('#essayTitle').addEventListener('input', handleEssayTitleInput);
