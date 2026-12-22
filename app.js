@@ -41,6 +41,10 @@
     reviewSession: { answered: 0, again: 0, uniqueIds: new Set() },
     lastReviewAutoplayKey: '',
     reviewAutoplayHintShown: false,
+    spellingChecked: false,
+    spellingCorrect: null,
+    spellingAnswer: '',
+    spellingHint: false,
     essays: {
       initialized: false,
       list: [],
@@ -52,6 +56,8 @@
       busy: false,
       dirty: false,
       reportTab: 'overview',
+      modelDraft: null,
+      modelEssay: null,
     },
     loginBusy: false,
   };
@@ -288,8 +294,9 @@
     state.modalWord = null;
     state.essays = {
       initialized: false, list: [], current: null, editorDate: todayString(),
-      listLoading: false, listSeq: 0, loadSeq: 0, busy: false, dirty: false, reportTab: 'overview',
+      listLoading: false, listSeq: 0, loadSeq: 0, busy: false, dirty: false, reportTab: 'overview', modelDraft: null, modelEssay: null,
     };
+    state.spellingChecked = false; state.spellingCorrect = null; state.spellingAnswer = ''; state.spellingHint = false;
     $('#wordModal').classList.add('hidden');
     $('#confirmModal').classList.add('hidden');
     document.body.style.overflow = '';
@@ -1440,12 +1447,20 @@
   }
 
   function setReviewModeButtons() {
-    $('#reviewDueBtn').classList.toggle('active', state.reviewMode === 'due');
-    $('#reviewAllBtn').classList.toggle('active', state.reviewMode === 'all');
+    $('#reviewDueBtn')?.classList.toggle('active', state.reviewMode === 'due');
+    $('#reviewAllBtn')?.classList.toggle('active', state.reviewMode === 'all');
+    $('#reviewSpellBtn')?.classList.toggle('active', state.reviewMode === 'spelling');
+  }
+
+  function resetSpellingState() {
+    state.spellingChecked = false;
+    state.spellingCorrect = null;
+    state.spellingAnswer = '';
+    state.spellingHint = false;
   }
 
   async function loadReviewQueue(mode = 'due') {
-    if (state.reviewLoading) return;
+    if (state.reviewLoading || !['due', 'all', 'spelling'].includes(mode)) return;
     state.reviewMode = mode;
     state.reviewLoading = true;
     state.reviewLoaded = true;
@@ -1456,12 +1471,14 @@
     state.reviewSession = { answered: 0, again: 0, uniqueIds: new Set() };
     state.lastReviewAutoplayKey = '';
     state.reviewAutoplayHintShown = false;
+    resetSpellingState();
     setReviewModeButtons();
     renderReview();
     try {
+      const apiMode = mode === 'spelling' ? 'all' : mode;
       const params = new URLSearchParams({
         today: todayString(),
-        mode,
+        mode: apiMode,
         limit: mode === 'due' ? '40' : '30',
       });
       const data = await api(`/api/review/queue?${params.toString()}`);
@@ -1469,9 +1486,17 @@
       state.reviewQueue.forEach((word) => state.wordCache.set(word.id, word));
       state.reviewLoading = false;
       const count = state.reviewQueue.length;
-      $('#reviewSubtitle').textContent = mode === 'due'
-        ? (count ? `今天有 ${count} 个词到复习时间；先回忆，再翻面核对。` : '今天没有到期词，可以随机复习巩固，或明天再来。')
-        : `已随机抽取 ${count} 个词，适合考前快速过一遍。`;
+      if (mode === 'spelling') {
+        $('#reviewSubtitle').textContent = count
+          ? `已随机抽取 ${count} 个词；看中文释义，输入对应的英文单词或短语。`
+          : '词库暂时为空，先录入一些单词再来练习拼写。';
+      } else if (mode === 'due') {
+        $('#reviewSubtitle').textContent = count
+          ? `今天有 ${count} 个词到复习时间；先回忆，再翻面核对。`
+          : '今天没有到期词，可以随机复习巩固，或明天再来。';
+      } else {
+        $('#reviewSubtitle').textContent = `已随机抽取 ${count} 个词，适合考前快速过一遍。`;
+      }
       renderReview();
     } catch (error) {
       state.reviewLoading = false;
@@ -1505,7 +1530,7 @@
         </div>`;
       } else {
         stage.innerHTML = renderEmptyState({
-          iconName: 'book', title: '词库还是空的', text: '先录入一些单词，期末冲刺时就可以随机抽词复习了。', buttonText: '去录入单词', view: 'today',
+          iconName: 'book', title: '词库还是空的', text: state.reviewMode === 'spelling' ? '先录入一些单词，就可以开始看中文拼英文了。' : '先录入一些单词，期末冲刺时就可以随机抽词复习了。', buttonText: '去录入单词', view: 'today',
         });
       }
       return;
@@ -1517,20 +1542,27 @@
     const word = state.reviewQueue[state.reviewIndex];
     const total = state.reviewQueue.length;
     const percent = Math.min(100, Math.round((state.reviewIndex / total) * 100));
+    const modeName = state.reviewMode === 'due' ? '今日计划' : state.reviewMode === 'spelling' ? '拼写练习' : '随机复习';
+    const cardHtml = state.reviewMode === 'spelling'
+      ? renderSpellingCard(word)
+      : (state.reviewRevealed ? renderReviewBack(word) : renderReviewFront(word));
     stage.innerHTML = `<div class="review-shell">
       <div class="review-progress-row">
-        <span>${state.reviewMode === 'due' ? '今日计划' : '随机复习'} · 第 <strong>${state.reviewIndex + 1}</strong> / ${total} 张</span>
-        <span>本轮已回忆 ${state.reviewSession.answered} 次</span>
+        <span>${modeName} · 第 <strong>${state.reviewIndex + 1}</strong> / ${total} 张</span>
+        <span>${state.reviewMode === 'spelling' ? `已拼写 ${state.reviewSession.answered} 次 · 错误 ${state.reviewSession.again} 次` : `本轮已回忆 ${state.reviewSession.answered} 次`}</span>
       </div>
       <div class="progress-track"><div class="progress-fill" style="width:${percent}%"></div></div>
-      ${state.reviewRevealed ? renderReviewBack(word) : renderReviewFront(word)}
+      ${cardHtml}
     </div>`;
-    if (!state.reviewRevealed) {
+    if (state.reviewMode !== 'spelling' && !state.reviewRevealed) {
       const autoplayKey = `${word.id}:${state.reviewIndex}:${state.reviewSession.answered}`;
       if (state.lastReviewAutoplayKey !== autoplayKey) {
         state.lastReviewAutoplayKey = autoplayKey;
         window.setTimeout(() => autoPlayReviewWord(word), 80);
       }
+    }
+    if (state.reviewMode === 'spelling' && !state.spellingChecked) {
+      window.setTimeout(() => $('#spellingInput')?.focus(), 40);
     }
   }
 
@@ -1551,6 +1583,130 @@
     <div class="reveal-row">
       <button class="btn btn-primary btn-large" type="button" data-action="review-reveal">${icon('eye')}查看答案 <kbd>Space</kbd></button>
     </div>`;
+  }
+
+  function spellingPosLabel(word) {
+    const labels = [];
+    for (const meaning of (word.dictionary?.meanings || [])) {
+      const label = meaning.partOfSpeechZh || meaning.partOfSpeech || '';
+      if (label && !labels.includes(label)) labels.push(label);
+    }
+    return labels.slice(0, 2).join(' · ');
+  }
+
+  function normalizeSpelling(value) {
+    return String(value || '').normalize('NFKC').toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-z0-9]/g, '');
+  }
+
+  function renderSpellingCard(word) {
+    const meanings = getChineseMeanings(word).slice(0, 3);
+    const meaning = meanings.join('；') || displayMeaning(word) || '暂无中文释义，可以先到词库详情里补全。';
+    const pos = spellingPosLabel(word);
+    if (state.spellingChecked) {
+      const correct = Boolean(state.spellingCorrect);
+      const answer = state.spellingAnswer ? `<p class="spelling-wrong-answer">你的输入：${esc(state.spellingAnswer)}</p>` : '';
+      return `<div class="flashcard spelling-card">
+        <div class="spelling-inner">
+          <div class="spelling-result-icon ${correct ? '' : 'wrong'}">${icon(correct ? 'check' : 'info')}</div>
+          <h3 class="spelling-result-title">${correct ? '拼写正确' : '拼写有误'}</h3>
+          <p class="spelling-result-meaning">中文释义：${esc(meaning)}</p>
+          <div class="spelling-answer-line">正确答案：<strong>${esc(word.word)}</strong></div>
+          ${answer}
+          <div class="spelling-actions">
+            ${!correct ? `<button class="btn btn-secondary" type="button" data-action="spelling-retry">${icon('refresh')}再试一次</button>` : ''}
+            <button class="btn btn-primary" type="button" data-action="spelling-next">${icon('arrow')}下一题 <kbd>Enter</kbd></button>
+          </div>
+        </div>
+      </div>`;
+    }
+    const rawWord = String(word.word || '');
+    const letters = rawWord.replace(/[^A-Za-z]/g, '');
+    const hintHtml = state.spellingHint
+      ? `<p class="spelling-hint">提示：首字母 ${esc((letters[0] || '').toUpperCase())} · 共 ${letters.length} 个字母</p>`
+      : '';
+    return `<div class="flashcard spelling-card">
+      <div class="spelling-inner">
+        <div class="spelling-kicker">看中文 · 拼英文</div>
+        <div class="flashcard-topline">${statusBadge(word)}${word.isDue ? '<span class="badge badge-due">今日待复习</span>' : ''}</div>
+        <div class="spelling-meaning">${esc(meaning)}</div>
+        ${pos ? `<p class="spelling-pos">${esc(pos)}</p>` : ''}
+        ${hintHtml}
+        <form id="spellingForm" class="spelling-form" autocomplete="off">
+          <label class="sr-only" for="spellingInput">输入对应的英文单词或短语</label>
+          <input id="spellingInput" class="spelling-input" type="text" maxlength="80" value="${esc(state.spellingAnswer)}" placeholder="输入英文单词或短语" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <button class="btn btn-primary btn-large" type="submit">${icon('check-circle')}检查拼写</button>
+        </form>
+        <div class="spelling-actions">
+          <button class="text-button" type="button" data-action="spelling-hint">${icon('info')}提示首字母和字母数</button>
+          <button class="text-button" type="button" data-action="spelling-skip">不会，直接看答案</button>
+        </div>
+        <p class="flashcard-hint">忽略大小写、空格和标点；短语请按顺序输入英文。</p>
+      </div>
+    </div>`;
+  }
+
+  function handleSpellingSubmit(event) {
+    event.preventDefault();
+    if (state.reviewBusy || state.spellingChecked) return;
+    const word = state.reviewQueue[state.reviewIndex];
+    if (!word) return;
+    const input = $('#spellingInput');
+    const answer = String(input?.value || '').trim();
+    if (!answer) {
+      toast('请先输入英文拼写', 'info');
+      input?.focus();
+      return;
+    }
+    const correct = normalizeSpelling(answer) === normalizeSpelling(word.word);
+    state.spellingChecked = true;
+    state.spellingCorrect = correct;
+    state.spellingAnswer = answer;
+    state.reviewSession.answered += 1;
+    state.reviewSession.uniqueIds.add(word.id);
+    if (!correct) {
+      state.reviewSession.again += 1;
+      state.reviewQueue.push({ ...word });
+    }
+    renderReview();
+    if (correct) toast('拼写正确', 'success', 1800);
+  }
+
+  function showSpellingHint() {
+    if (state.spellingChecked) return;
+    state.spellingHint = true;
+    state.spellingAnswer = $('#spellingInput')?.value || '';
+    renderReview();
+  }
+
+  function skipSpellingAnswer() {
+    if (state.spellingChecked) return;
+    const word = state.reviewQueue[state.reviewIndex];
+    if (!word) return;
+    state.spellingChecked = true;
+    state.spellingCorrect = false;
+    state.spellingAnswer = String($('#spellingInput')?.value || '').trim();
+    state.reviewSession.answered += 1;
+    state.reviewSession.uniqueIds.add(word.id);
+    state.reviewSession.again += 1;
+    state.reviewQueue.push({ ...word });
+    renderReview();
+  }
+
+  function retrySpelling() {
+    const word = state.reviewQueue[state.reviewIndex];
+    if (word && state.reviewQueue.length > state.reviewIndex + 1) {
+      const last = state.reviewQueue[state.reviewQueue.length - 1];
+      if (last && last.id === word.id) state.reviewQueue.pop();
+    }
+    resetSpellingState();
+    renderReview();
+  }
+
+  function nextSpelling() {
+    if (!state.spellingChecked) return;
+    state.reviewIndex += 1;
+    resetSpellingState();
+    renderReview();
   }
 
   function renderMiniDefinitions(word) {
@@ -1623,15 +1779,17 @@
   function renderReviewDone() {
     const session = state.reviewSession;
     const uniqueCount = session.uniqueIds.size;
-    const nextDue = state.stats?.dueCount;
+    const isSpelling = state.reviewMode === 'spelling';
     $('#reviewStage').innerHTML = `<div class="review-done">
       <div class="done-ring">${icon('check')}</div>
-      <h3>这一轮复习完成！</h3>
-      <p>${session.again ? '刚才按过「忘记了」的词已重新排进这一轮，多见面几次就会慢慢变熟。' : '每一张卡片都认真回忆过，保持这个节奏，期末会更从容。'}</p>
+      <h3>${isSpelling ? '这一轮拼写练习完成！' : '这一轮复习完成！'}</h3>
+      <p>${isSpelling
+        ? (session.again ? '写错或跳过拼写的词已经重新排进这一轮，再拼一次就会更牢。' : '每个词都成功拼出来了，继续保持这种主动回忆的节奏。')
+        : (session.again ? '刚才按过「忘记了」的词已重新排进这一轮，多见面几次就会慢慢变熟。' : '每一张卡片都认真回忆过，保持这个节奏，期末会更从容。')}</p>
       <div class="done-stats">
-        <div class="done-stat"><strong>${uniqueCount}</strong><span>复习卡片</span></div>
-        <div class="done-stat"><strong>${session.answered}</strong><span>回忆次数</span></div>
-        <div class="done-stat"><strong>${session.again}</strong><span>需要巩固</span></div>
+        <div class="done-stat"><strong>${uniqueCount}</strong><span>${isSpelling ? '练习词数' : '复习卡片'}</span></div>
+        <div class="done-stat"><strong>${session.answered}</strong><span>${isSpelling ? '拼写次数' : '回忆次数'}</span></div>
+        <div class="done-stat"><strong>${session.again}</strong><span>${isSpelling ? '写错次数' : '需要巩固'}</span></div>
       </div>
       <div class="heading-actions">
         <button class="btn btn-primary" type="button" data-action="review-mode" data-mode="${state.reviewMode}">${icon('refresh')}再来一轮</button>
@@ -1679,7 +1837,7 @@
   }
 
   async function handleReviewMode(mode) {
-    if (!['due', 'all'].includes(mode) || state.reviewLoading) return;
+    if (!['due', 'all', 'spelling'].includes(mode) || state.reviewLoading) return;
     await loadReviewQueue(mode);
   }
 
@@ -1829,12 +1987,285 @@
     if (target) target.textContent = `${count} 词 · 建议 120–180`;
   }
 
+  const ESSAY_THEME_MODELS = {
+    technology: {
+      label: '科技与网络',
+      keywords: ['technology', 'internet', 'online', 'smartphone', 'mobile phone', 'cell phone', 'social media', 'artificial intelligence', 'ai', 'computer', 'digital', 'short video', 'game', 'algorithm', '人工智能', '网络', '手机', '短视频', '科技'],
+      angleZh: '科技与网络：技术工具、媒介使用和数字生活',
+      intro: 'It reflects the growing role of technology in study, work, and daily communication.',
+      point1: 'technology can improve efficiency by providing quick access to information and new ways of learning.',
+      example: 'For instance, students can use online courses and digital tools to review difficult points or finish group tasks more effectively.',
+      point2: 'at the same time, clear rules and self-discipline are essential for preventing distraction and over-dependence.',
+      counter: 'some people argue that technology brings addiction, shallow thinking, or privacy risks.',
+      rebuttal: 'these dangers are real, but they call for better guidance rather than a complete refusal to use technology.',
+      conclusion: 'technology should serve people rather than control them, and responsible use is the key to real benefit.',
+      vocab: [{ en: 'double-edged sword', zh: '双刃剑' }, { en: 'self-discipline', zh: '自律' }, { en: 'digital literacy', zh: '数字素养' }, { en: 'information overload', zh: '信息过载' }, { en: 'make full use of', zh: '充分利用' }],
+    },
+    education: {
+      label: '教育成长',
+      keywords: ['college', 'student', 'school', 'education', 'study', 'learn', 'course', 'exam', 'homework', 'teacher', 'university', 'reading', 'library', 'part-time', 'campus', 'major', 'skill', '兼职', '大学', '学生', '教育', '学习', '校园', '考试'],
+      angleZh: '教育成长：学习方式、能力培养与校园生活',
+      intro: 'It involves how students balance knowledge, practical skills, and personal growth.',
+      point1: 'taking part in practical activities helps students turn book knowledge into real ability and learn responsibility.',
+      example: 'For example, a student who takes a part-time job, joins a volunteer project, or works in a team must learn to plan time and communicate effectively.',
+      point2: 'a supportive learning environment also encourages students to think independently and make sensible choices.',
+      counter: 'some people worry that such experiences may take time away from study.',
+      rebuttal: 'however, this risk can be controlled when students set clear priorities and schools provide proper guidance.',
+      conclusion: 'education should prepare students for real life as well as for examinations.',
+      vocab: [{ en: 'take a balanced approach', zh: '采取平衡的方法' }, { en: 'time management', zh: '时间管理' }, { en: 'practical ability', zh: '实践能力' }, { en: 'independent thinking', zh: '独立思考' }, { en: 'academic performance', zh: '学业表现' }],
+    },
+    environment: {
+      label: '环境与可持续',
+      keywords: ['environment', 'pollution', 'climate', 'energy', 'plastic', 'waste', 'green', 'carbon', 'recycle', 'sustainable', 'nature', 'water', '环境', '污染', '能源', '塑料', '垃圾', '低碳', '环保'],
+      angleZh: '环境与可持续：个人习惯、公共政策与绿色发展',
+      intro: 'It concerns how individual habits and public policies can protect the natural environment.',
+      point1: 'small everyday actions can reduce waste and save energy when they are turned into lasting habits.',
+      example: 'For example, using reusable bags, sorting rubbish, and taking public transport can cut pollution and raise public awareness.',
+      point2: 'meanwhile, clear policies and technological innovation can make green choices easier for everyone.',
+      counter: 'some people think that individual actions are too small to make a real difference.',
+      rebuttal: 'however, social change begins with millions of small choices, and public policies become effective only when citizens support them.',
+      conclusion: 'environmental protection requires both personal responsibility and collective action.',
+      vocab: [{ en: 'raise awareness', zh: '提高意识' }, { en: 'sustainable development', zh: '可持续发展' }, { en: 'take action', zh: '采取行动' }, { en: 'renewable energy', zh: '可再生能源' }, { en: 'strike a balance', zh: '取得平衡' }],
+    },
+    health: {
+      label: '健康与生活',
+      keywords: ['health', 'exercise', 'sport', 'sleep', 'diet', 'food', 'stress', 'mental', 'smoking', 'obesity', 'medical', 'hospital', '健康', '运动', '睡眠', '饮食', '压力', '心理', '吸烟', '肥胖'],
+      angleZh: '健康与生活：身体状态、心理压力和生活方式',
+      intro: 'It is closely related to physical well-being, mental health, and the quality of college life.',
+      point1: 'healthy habits can improve energy, concentration, and resistance to stress.',
+      example: 'For example, regular exercise, enough sleep, and a balanced diet can help students stay focused in class and reduce anxiety.',
+      point2: 'schools and families also have a duty to provide a healthy environment and reliable information.',
+      counter: 'some people regard health as a purely personal issue and believe that outside intervention is unnecessary.',
+      rebuttal: 'nevertheless, personal choices are strongly influenced by the environment, so reasonable support and rules are necessary.',
+      conclusion: 'good health is not only an individual goal but also the foundation of a productive and happy life.',
+      vocab: [{ en: 'physical and mental health', zh: '身心健康' }, { en: 'develop a healthy lifestyle', zh: '养成健康生活方式' }, { en: 'relieve stress', zh: '缓解压力' }, { en: 'balanced diet', zh: '均衡饮食' }, { en: 'be beneficial to', zh: '对……有益' }],
+    },
+    society: {
+      label: '社会与文化',
+      keywords: ['culture', 'tradition', 'festival', 'history', 'museum', 'travel', 'tourism', 'volunteer', 'charity', 'community', 'friendship', 'family', 'communication', 'cooperation', 'competition', 'society', '文化', '传统', '节日', '历史', '旅游', '志愿者', '社区', '友谊', '家庭', '沟通', '合作', '竞争'],
+      angleZh: '社会与文化：文化传承、人际交往和社会责任',
+      intro: 'It reflects the values, traditions, and relationships that shape modern society.',
+      point1: 'protecting cultural traditions helps people understand their identity and build a sense of belonging.',
+      example: 'For example, museums, festivals, and community activities can bring different generations together and make history alive.',
+      point2: 'open communication and respect for differences are equally important in a diverse society.',
+      counter: 'some people worry that traditional practices may conflict with modern life or individual freedom.',
+      rebuttal: 'however, tradition does not mean blind imitation; it can be kept alive through creative adaptation and mutual respect.',
+      conclusion: 'a healthy society needs both cultural confidence and an open, tolerant attitude.',
+      vocab: [{ en: 'cultural confidence', zh: '文化自信' }, { en: 'sense of belonging', zh: '归属感' }, { en: 'mutual respect', zh: '相互尊重' }, { en: 'preserve traditions', zh: '保护传统' }, { en: 'bring people together', zh: '把人凝聚起来' }],
+    },
+    career: {
+      label: '就业与经济',
+      keywords: ['job', 'career', 'work', 'money', 'economy', 'consumption', 'shopping', 'employment', 'salary', 'business', 'innovation', 'startup', '就业', '工作', '金钱', '消费', '经济', '创业', '职业'],
+      angleZh: '就业与经济：个人选择、职业发展和社会责任',
+      intro: 'It concerns personal choices, career development, and the healthy growth of society.',
+      point1: 'making sensible economic choices helps individuals use limited resources efficiently and prepare for future responsibilities.',
+      example: 'For example, students who learn to budget and evaluate job opportunities are better prepared for independent life after graduation.',
+      point2: 'fair rules and long-term thinking are also necessary for sustainable development.',
+      counter: 'some people focus only on short-term gains and ignore possible costs.',
+      rebuttal: 'however, true success depends on a balance between immediate benefits and long-term stability.',
+      conclusion: 'both individuals and society should make responsible choices that create lasting value.',
+      vocab: [{ en: 'long-term benefit', zh: '长期收益' }, { en: 'financial awareness', zh: '理财意识' }, { en: 'make a sensible choice', zh: '作出明智选择' }, { en: 'sustainable growth', zh: '可持续增长' }, { en: "broaden one's horizons", zh: '开阔眼界' }],
+    },
+    generic: {
+      label: '综合议论',
+      keywords: [],
+      angleZh: '综合议论：围绕现象、观点或选择展开有层次的论证',
+      intro: 'It raises a practical question about how people should make balanced decisions in a changing world.',
+      point1: 'clear reasoning and a sense of responsibility are essential when we deal with this issue.',
+      example: 'For example, instead of following a trend blindly, we should consider both immediate effects and long-term consequences.',
+      point2: 'cooperation between individuals and institutions can also create a more supportive environment.',
+      counter: 'some people may prefer a simple and extreme answer because it seems easier to follow.',
+      rebuttal: 'nevertheless, real life is complex, and a balanced approach usually produces more reliable results.',
+      conclusion: 'a thoughtful choice, supported by reasonable rules and consistent action, is the best way to answer this question.',
+      vocab: [{ en: 'from a long-term perspective', zh: '从长远角度看' }, { en: 'strike a balance', zh: '取得平衡' }, { en: 'take responsibility', zh: '承担责任' }, { en: 'make a difference', zh: '产生积极影响' }, { en: 'contribute to', zh: '有助于' }],
+    },
+  };
+
+  const ESSAY_TITLE_STOPWORDS = new Set(['the', 'and', 'for', 'with', 'that', 'this', 'from', 'have', 'has', 'are', 'was', 'were', 'will', 'would', 'should', 'could', 'can', 'may', 'might', 'must', 'about', 'into', 'onto', 'your', 'their', 'our', 'you', 'they', 'them', 'how', 'why', 'what', 'when', 'where', 'which', 'who', 'whom', 'whose', 'more', 'most', 'than', 'not', 'but', 'its', 'his', 'her', 'does', 'did', 'doing', 'being', 'been', 'people', 'person']);
+
+  function detectEssayTheme(title) {
+    const lower = String(title || '').toLowerCase();
+    let bestKey = 'generic';
+    let bestScore = 0;
+    for (const key of ['technology', 'education', 'environment', 'health', 'society', 'career']) {
+      const theme = ESSAY_THEME_MODELS[key];
+      let score = 0;
+      for (const keyword of theme.keywords) {
+        const k = keyword.toLowerCase();
+        const matched = /^[a-z]{1,3}$/.test(k) ? new RegExp(`\\b${k}\\b`).test(lower) : lower.includes(k);
+        if (matched) score += k.length <= 3 ? 2 : 1;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        bestKey = key;
+      }
+    }
+    return { key: bestKey, theme: ESSAY_THEME_MODELS[bestKey] };
+  }
+
+  function detectEssayTaskType(title) {
+    const text = String(title || '').toLowerCase();
+    if (/which|more important|rather than|instead of|比较|哪个|还是/.test(text)) return '比较选择';
+    if (/should|是否|该不该|应该|要不要/.test(text)) return '观点论证';
+    if (/impact|influence|effect|consequence|利弊|影响/.test(text)) return '利弊影响';
+    if (/why|cause|reason|原因|为什么/.test(text)) return '原因分析';
+    if (/how|ways|measures|如何|怎样|措施|解决/.test(text)) return '问题解决';
+    return '综合议论';
+  }
+
+  function buildEssayStance(title) {
+    const text = String(title || '').toLowerCase();
+    const has = (...parts) => parts.some((part) => text.includes(part));
+    if (has('part-time', 'part time', '兼职')) {
+      return { en: 'In my view, college students should be encouraged to take part-time jobs, provided that study remains their first priority.', zh: '大学生可以适度做兼职，但必须以学业为重。' };
+    }
+    if (has('artificial intelligence', 'ai ', ' ai', 'ai.', '人工智能')) {
+      return { en: 'In my view, students should learn to use AI tools responsibly rather than reject them or depend on them blindly.', zh: '应学会负责任地使用人工智能，而不是盲目排斥或依赖。' };
+    }
+    if (has('mobile phone', 'smartphone', 'cell phone', '手机')) {
+      return { en: 'In my view, mobile phones should be guided by clear rules rather than completely banned in learning environments.', zh: '手机不应一刀切禁止，而应用清晰规则加以引导。' };
+    }
+    if (has('online learning', 'online course', 'distance learning', '线上学习', '网课')) {
+      return { en: 'In my view, online learning is a valuable supplement to classroom teaching when it is carefully organized.', zh: '线上学习组织得当，是课堂教学的有益补充。' };
+    }
+    if (has('ban', 'prohibit', 'forbid', '禁止', '取消')) {
+      return { en: 'In my view, strict limits and better guidance are more practical than a total ban.', zh: '严格限制和正确引导比简单全面禁止更可行。' };
+    }
+    if (has('which', 'more important', 'rather than', 'instead of', '比较', '哪个', '还是')) {
+      return { en: 'In my view, a balanced approach that combines the advantages of both sides is more reasonable than an extreme choice.', zh: '兼顾双方优势的平衡方案比极端选择更合理。' };
+    }
+    if (has('do you agree', 'agree or disagree', 'to what extent', '是否同意', '你是否')) {
+      return { en: 'I largely agree with this view, although it should be applied with sound judgment.', zh: '总体上赞同这一观点，但实际应用时需要把握边界。' };
+    }
+    if (has('should', '是否', '该不该', '应该', '要不要')) {
+      return { en: 'In my view, a reasonable balance is more important than an extreme choice.', zh: '关键在于合理平衡，而不是走极端。' };
+    }
+    return { en: 'From my perspective, this issue should be judged by its long-term effects rather than by short-term convenience.', zh: '应从长期影响和实际效果出发综合判断。' };
+  }
+
+  function extractEssayKeywords(title) {
+    const raw = String(title || '');
+    const words = raw.match(/[A-Za-z][A-Za-z'\-]{2,}/g) || [];
+    const result = [];
+    for (const word of words) {
+      const lower = word.toLowerCase();
+      if (ESSAY_TITLE_STOPWORDS.has(lower)) continue;
+      if (!result.includes(lower)) result.push(lower);
+      if (result.length >= 6) break;
+    }
+    if (!result.length) {
+      const chinese = raw.match(/[\u4e00-\u9fff]{2,}/g) || [];
+      chinese.slice(0, 3).forEach((item) => result.push(item));
+    }
+    return result;
+  }
+
+  function generateModelEssay(title, userContent = '') {
+    const cleanTitle = String(title || '').replace(/[“”"]/g, '').replace(/\s+/g, ' ').trim().slice(0, 180);
+    const { key, theme } = detectEssayTheme(cleanTitle);
+    const taskType = detectEssayTaskType(cleanTitle);
+    const stance = buildEssayStance(cleanTitle);
+    const keywords = extractEssayKeywords(cleanTitle);
+    const isEnglishTitle = /[A-Za-z]{3,}/.test(cleanTitle);
+    const opening = isEnglishTitle
+      ? `The question “${cleanTitle}” is widely discussed among college students today. Some people support the idea, while others express doubts.`
+      : 'The issue raised by this essay title is widely discussed among college students today. Some people support the idea, while others express doubts.';
+    const paragraphs = [
+      `${opening} ${stance.en} ${theme.intro}`,
+      `To begin with, ${theme.point1} ${theme.example} In addition, ${theme.point2}`,
+      `Admittedly, ${theme.counter} ${theme.rebuttal} In conclusion, ${theme.conclusion}`,
+    ];
+    const essay = paragraphs.join('\n\n');
+    return {
+      title: cleanTitle,
+      themeKey: key,
+      themeLabel: theme.label,
+      angleZh: theme.angleZh,
+      taskType,
+      stanceZh: stance.zh,
+      keywords,
+      outline: [
+        { stage: '开头点题', detail: `用题目引出争议，说明文章要讨论的核心问题，并用一句话亮明立场：${stance.zh}`, starter: '... is widely discussed among college students today. From my perspective, ...' },
+        { stage: '主体论证一', detail: '先写最直接的理由，再补一个具体例子，避免只喊口号。', starter: 'To begin with, ... For example, ...' },
+        { stage: '主体论证二', detail: '补充第二个理由，并用让步转折回应反方，体现全面思考。', starter: 'In addition, ... Admittedly, ... However, ...' },
+        { stage: '结尾收束', detail: '用结论性表达重申观点，并给出建议、呼吁或长期判断。', starter: 'In conclusion, ... Therefore, ...' },
+      ],
+      vocab: theme.vocab,
+      paragraphs,
+      essay,
+      wordCount: countEnglishWords(essay),
+      guidance: userContent && countEnglishWords(userContent) >= 12
+        ? '范文是独立成文的参考稿，已经参考你正文呈现的主题方向；考试时请把例子替换为贴合题目和自身经历的内容，不要整篇照抄。'
+        : '范文根据题目独立生成，用于学习审题、篇章结构和四级表达；考试时请结合真实论据进行改写。',
+    };
+  }
+
+  function essayModelHtml(model) {
+    if (!model) return '';
+    const keywordText = model.keywords?.length ? model.keywords.join(' · ') : '根据题目概括';
+    const outlineHtml = model.outline.map((item) => `<li><strong>${esc(item.stage)}：</strong>${esc(item.detail)}<br><span class="mini-en">句型：${esc(item.starter)}</span></li>`).join('');
+    const vocabHtml = model.vocab.map((item) => `<span class="model-vocab-chip">${esc(item.en)} · ${esc(item.zh)}</span>`).join('');
+    const paragraphHtml = model.paragraphs.map((paragraph) => `<p>${esc(paragraph)}</p>`).join('');
+    return `<div class="model-analysis-grid">
+      <article class="model-analysis-card"><span>主题方向</span><strong>${esc(model.themeLabel)}</strong><p>${esc(model.angleZh)}</p></article>
+      <article class="model-analysis-card"><span>写作任务</span><strong>${esc(model.taskType)}</strong><p>关键词：${esc(keywordText)}</p></article>
+      <article class="model-analysis-card"><span>推荐立场</span><strong>${esc(model.stanceZh)}</strong><p>先明确观点，再围绕理由、例子和让步展开论证。</p></article>
+    </div>
+    <div class="report-block">
+      <p class="report-subtitle">${icon('spark')}全面思考与写作提纲</p>
+      <ol class="model-outline">${outlineHtml}</ol>
+    </div>
+    <div class="report-block">
+      <p class="report-subtitle">${icon('file')}题目范文 <span class="count-pill">${model.wordCount} 词</span></p>
+      <div class="report-text model-essay-text">${paragraphHtml}</div>
+      <div class="report-actions">
+        <button class="btn btn-primary" type="button" data-action="copy-essay" data-field="modelEssay">${icon('copy')}复制范文</button>
+      </div>
+    </div>
+    <div class="report-block">
+      <p class="report-subtitle">${icon('check-circle')}亮点表达</p>
+      <div class="model-vocab-list">${vocabHtml}</div>
+    </div>
+    <p class="report-note">${esc(model.guidance)}</p>`;
+  }
+
+  function handleGenerateModelEssay() {
+    const title = $('#essayTitle').value.trim();
+    if (!title) {
+      toast('请先填写作文题目，再生成范文', 'error');
+      $('#essayTitle').focus();
+      return;
+    }
+    const model = generateModelEssay(title, $('#essayContent').value);
+    state.essays.modelDraft = model;
+    if (state.essays.current) {
+      state.essays.modelEssay = model;
+      state.essays.reportTab = 'model';
+    }
+    renderEssayReport(state.essays.current);
+    toast('已根据题目生成审题思路和范文', 'success', 4200);
+    if (window.innerWidth <= 1220) {
+      window.setTimeout(() => $('.essay-report-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+    }
+  }
+
+  function handleEssayTitleInput() {
+    state.essays.modelDraft = null;
+    state.essays.modelEssay = null;
+    if (!state.essays.current && state.essays.reportTab === 'model') state.essays.reportTab = 'overview';
+    markEssayDirty();
+    if (!state.essays.current) renderEssayReport(null);
+  }
+
+
   function applyBlankEssay(day) {
     const dateValue = day || todayString();
     state.essays.current = null;
     state.essays.editorDate = dateValue;
     state.essays.dirty = false;
     state.essays.reportTab = 'overview';
+    state.essays.modelDraft = null;
+    state.essays.modelEssay = null;
     $('#essayDate').value = dateValue;
     $('#essayTitle').value = '';
     $('#essayContent').value = '';
@@ -1852,6 +2283,8 @@
     state.essays.editorDate = essay.entryDate;
     state.essays.dirty = false;
     state.essays.reportTab = 'overview';
+    state.essays.modelDraft = null;
+    state.essays.modelEssay = generateModelEssay(essay.title || '', essay.content || '');
     $('#essayDate').value = essay.entryDate;
     $('#essayTitle').value = essay.title || '';
     $('#essayContent').value = essay.content || '';
@@ -2003,7 +2436,7 @@
 
   function setEssayBusy(busy) {
     state.essays.busy = busy;
-    ['#essayTitle', '#essayContent', '#essayDate', '#essayOnlineCheck'].forEach((selector) => {
+    ['#essayTitle', '#essayContent', '#essayDate', '#essayOnlineCheck', '#essayModelBtn'].forEach((selector) => {
       const element = $(selector);
       if (element) element.disabled = busy;
     });
@@ -2104,12 +2537,19 @@
     const status = $('#essayReportStatus');
     if (!container) return;
     if (!essay) {
+      if (state.essays.modelDraft) {
+        status.className = 'count-pill';
+        status.textContent = '题目范文';
+        container.innerHTML = essayModelHtml(state.essays.modelDraft);
+        return;
+      }
       status.className = 'count-pill';
       status.textContent = '等待评分';
       container.innerHTML = `<div class="report-empty">
         <div class="empty-illustration">${icon('edit')}</div>
         <h3>提交后查看四级评分报告</h3>
-        <p>系统会按四级写作 15 分制，从切题与内容、结构与连贯、词汇与表达、语法与规范四个维度评分，并生成纠错稿和润色稿。</p>
+        <p>系统会按四级写作 15 分制，从切题与内容、结构与连贯、词汇与表达、语法与规范四个维度评分，并生成纠错稿、润色稿和题目范文。</p>
+        <p>也可以先填写题目，点击「根据题目看范文」，提前查看审题思路和参考范文。</p>
       </div>`;
       return;
     }
@@ -2120,12 +2560,18 @@
     const modeLabel = grammarCheck.mode === 'online' ? '在线语法检查' : '本机规则检查';
     status.className = 'count-pill';
     status.textContent = grammarCheck.mode === 'online' ? '在线评分' : '本机评分';
+    if (!state.essays.modelEssay || state.essays.modelEssay.title !== String(essay.title || '').trim()) {
+      state.essays.modelEssay = generateModelEssay(essay.title || '', essay.content || '');
+    }
+    const modelEssay = state.essays.modelEssay;
     const activeTab = state.essays.reportTab || 'overview';
     let tabHtml = '';
     if (activeTab === 'corrected') {
       tabHtml = essayCorrectedHtml(feedback);
     } else if (activeTab === 'revised') {
       tabHtml = essayRevisedHtml(essay, feedback);
+    } else if (activeTab === 'model') {
+      tabHtml = essayModelHtml(modelEssay);
     } else {
       tabHtml = essayOverviewHtml(feedback);
     }
@@ -2150,6 +2596,7 @@
       <button class="report-tab ${activeTab === 'overview' ? 'active' : ''}" type="button" data-action="essay-tab" data-tab="overview">评分建议</button>
       <button class="report-tab ${activeTab === 'corrected' ? 'active' : ''}" type="button" data-action="essay-tab" data-tab="corrected">纠错稿</button>
       <button class="report-tab ${activeTab === 'revised' ? 'active' : ''}" type="button" data-action="essay-tab" data-tab="revised">润色稿</button>
+      <button class="report-tab ${activeTab === 'model' ? 'active' : ''}" type="button" data-action="essay-tab" data-tab="model">审题范文</button>
     </div>
     <div class="report-tab-panel">
       ${tabHtml}
@@ -2162,9 +2609,12 @@
 
   async function handleCopyEssay(field) {
     const essay = state.essays.current;
-    if (!essay) return;
+    const isModel = field === 'modelEssay';
+    if (!essay && !isModel) return;
     const isCorrected = field === 'correctedText';
-    const text = isCorrected ? (essay.correctedText || essay.feedback?.correctedText || '') : (essay.revisedText || essay.feedback?.revisedText || '');
+    const text = isModel
+      ? (state.essays.modelEssay?.essay || state.essays.modelDraft?.essay || '')
+      : (isCorrected ? (essay.correctedText || essay.feedback?.correctedText || '') : (essay.revisedText || essay.feedback?.revisedText || ''));
     if (!text) {
       toast('没有可复制的内容', 'warning');
       return;
@@ -2189,7 +2639,8 @@
       try { copied = document.execCommand('copy'); } catch { copied = false; }
       helper.remove();
     }
-    toast(copied ? (isCorrected ? '纠错稿已复制' : '润色稿已复制') : '浏览器阻止了复制，请手动选择文本', copied ? 'success' : 'warning');
+    const label = isModel ? '题目范文已复制' : (isCorrected ? '纠错稿已复制' : '润色稿已复制');
+    toast(copied ? label : '浏览器阻止了复制，请手动选择文本', copied ? 'success' : 'warning');
   }
 
   function requestDeleteEssay() {
@@ -2316,6 +2767,21 @@
       case 'retry-enrich-failed':
         await retryFailedEnrichment();
         break;
+      case 'essay-generate-model':
+        handleGenerateModelEssay();
+        break;
+      case 'spelling-hint':
+        showSpellingHint();
+        break;
+      case 'spelling-skip':
+        skipSpellingAnswer();
+        break;
+      case 'spelling-retry':
+        retrySpelling();
+        break;
+      case 'spelling-next':
+        nextSpelling();
+        break;
       case 'speak':
         await playWordAudio(wordId, element.dataset.audioUrl || '', element);
         break;
@@ -2431,6 +2897,13 @@
     if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)) return;
     if (state.currentView !== 'review' || state.reviewLoading || state.reviewBusy) return;
     if (state.reviewIndex >= state.reviewQueue.length) return;
+    if (state.reviewMode === 'spelling') {
+      if (event.key === 'Enter' && state.spellingChecked) {
+        event.preventDefault();
+        nextSpelling();
+      }
+      return;
+    }
     if (event.code === 'Space' && !state.reviewRevealed) {
       event.preventDefault();
       revealReview();
@@ -2483,7 +2956,7 @@
     });
 
     $('#essayForm').addEventListener('submit', handleEssaySubmit);
-    $('#essayTitle').addEventListener('input', markEssayDirty);
+    $('#essayTitle').addEventListener('input', handleEssayTitleInput);
     $('#essayContent').addEventListener('input', () => {
       updateEssayWordCount();
       markEssayDirty();
@@ -2511,7 +2984,11 @@
     $('#confirmOkBtn').addEventListener('click', confirmCurrentAction);
     $('#reviewDueBtn').addEventListener('click', () => handleReviewMode('due'));
     $('#reviewAllBtn').addEventListener('click', () => handleReviewMode('all'));
+    $('#reviewSpellBtn').addEventListener('click', () => handleReviewMode('spelling'));
 
+    document.addEventListener('submit', (event) => {
+      if (event.target?.id === 'spellingForm') handleSpellingSubmit(event);
+    });
     document.addEventListener('click', handleDocumentClick);
     document.addEventListener('keydown', handleKeydown);
     window.addEventListener('beforeunload', (event) => {

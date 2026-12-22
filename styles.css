@@ -677,3 +677,45 @@ kbd { display: inline-block; min-width: 23px; padding: 1px 6px; border: 1px soli
   .library-enrich-box { align-items: flex-start; }
   .library-enrich-box .text-button { margin-left: 24px; }
 }
+
+/* Chinese-to-English spelling practice */
+.spelling-inner { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 340px; text-align: center; }
+.spelling-kicker { margin-bottom: 10px; color: var(--coral-deep); font-size: 12px; font-weight: 900; letter-spacing: .16em; }
+.spelling-meaning { width: min(760px,100%); margin: 4px 0 10px; padding: 18px 22px; border-left: 5px solid var(--coral); border-radius: 16px; color: var(--ink); background: var(--coral-soft); font-family: var(--font-serif); font-size: clamp(23px,3.7vw,36px); font-weight: 700; line-height: 1.5; }
+.spelling-pos { margin: 0 0 10px; color: var(--muted); font-size: 12px; font-weight: 800; }
+.spelling-hint { margin: 0 0 12px; padding: 8px 14px; border-radius: 999px; color: #805a17; background: var(--gold-soft); font-size: 13px; font-weight: 800; }
+.spelling-form { display: flex; width: min(700px,100%); gap: 10px; margin-top: 6px; }
+.spelling-input { flex: 1; min-width: 0; height: 56px; padding: 0 18px; border: 2px solid var(--line-strong); border-radius: 14px; outline: 0; color: var(--ink); background: #fff; font-family: Georgia,"Times New Roman",serif; font-size: 24px; font-weight: 700; letter-spacing: .02em; text-align: center; }
+.spelling-input:focus { border-color: var(--teal); box-shadow: 0 0 0 4px rgba(45,145,132,.12); }
+.spelling-form .btn { min-height: 56px; flex: 0 0 auto; }
+.spelling-actions { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.spelling-result-icon { display: flex; align-items: center; justify-content: center; width: 72px; height: 72px; margin-bottom: 14px; border-radius: 50%; color: #fff; background: var(--teal); }
+.spelling-result-icon.wrong { background: var(--coral-deep); }
+.spelling-result-icon .icon { width: 36px; height: 36px; stroke-width: 2.4; }
+.spelling-result-title { margin: 0 0 10px; font-family: var(--font-serif); font-size: clamp(28px,4vw,40px); }
+.spelling-result-meaning { max-width: 720px; margin: 0 0 10px; color: var(--muted); font-size: 14px; }
+.spelling-answer-line { margin: 6px 0 8px; color: var(--ink-soft); font-size: 16px; }
+.spelling-answer-line strong { color: var(--coral-deep); font-family: Georgia,"Times New Roman",serif; font-size: 32px; overflow-wrap: anywhere; }
+.spelling-wrong-answer { margin: 0; color: var(--muted); font-size: 13px; }
+
+/* Model essay and title analysis */
+.model-analysis-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; margin-bottom: 16px; }
+.model-analysis-card { padding: 12px; border: 1px solid var(--line); border-radius: 13px; background: var(--paper-soft); }
+.model-analysis-card span { display: block; color: var(--muted); font-size: 10.5px; font-weight: 900; letter-spacing: .08em; }
+.model-analysis-card strong { display: block; margin: 4px 0; color: var(--ink); font-size: 13px; line-height: 1.45; }
+.model-analysis-card p { margin: 0; color: var(--ink-soft); font-size: 11px; line-height: 1.58; }
+.model-outline { margin: 0; padding-left: 22px; color: var(--ink-soft); font-size: 12px; line-height: 1.75; }
+.model-outline li { margin-bottom: 6px; }
+.model-essay-text { white-space: normal; }
+.model-essay-text p { margin: 0 0 13px; text-indent: 2em; }
+.model-essay-text p:last-child { margin-bottom: 0; }
+.model-vocab-list { display: flex; flex-wrap: wrap; gap: 7px; }
+.model-vocab-chip { padding: 5px 9px; border-radius: 8px; color: var(--teal-deep); background: #f1f9f7; font-size: 11.5px; font-weight: 700; }
+
+@media (max-width: 720px) {
+  .spelling-form { flex-direction: column; }
+  .spelling-input { font-size: 21px; }
+  .spelling-meaning { padding: 15px 16px; font-size: 24px; }
+  .spelling-answer-line strong { font-size: 26px; }
+  .model-analysis-grid { grid-template-columns: 1fr; }
+}

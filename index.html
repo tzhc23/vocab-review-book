@@ -265,7 +265,7 @@
             <div>
               <p class="eyebrow">CET-4 WRITING</p>
               <h2>每日英语议论文</h2>
-              <p>记录作文题目和正文，按四级写作 15 分制评分，并生成纠错稿与润色稿。</p>
+              <p>记录作文题目和正文，按四级写作 15 分制评分，并生成纠错稿、润色稿与题目范文。</p>
             </div>
             <div class="heading-actions">
               <button id="exportEssaysCsv" class="btn btn-secondary" type="button"><svg class="icon"><use href="#i-download"></use></svg>导出作文 CSV</button>
@@ -321,6 +321,9 @@
                   <button id="essayGradeBtn" class="btn btn-primary btn-large" type="submit">
                     <svg class="icon"><use href="#i-spark"></use></svg><span id="essayGradeBtnText">保存并按四级评分</span>
                   </button>
+                  <button id="essayModelBtn" class="btn btn-secondary btn-large" type="button" data-action="essay-generate-model">
+                    <svg class="icon"><use href="#i-file"></use></svg><span id="essayModelBtnText">根据题目看范文</span>
+                  </button>
                   <button id="essayDeleteBtn" class="btn btn-ghost hidden" type="button"><svg class="icon"><use href="#i-trash"></use></svg>删除这篇作文</button>
                   <span class="keyboard-hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> 保存并评分</span>
                 </div>
@@ -357,11 +360,12 @@
             <div>
               <p class="eyebrow">FINAL SPRINT</p>
               <h2>期末冲刺</h2>
-              <p id="reviewSubtitle">先回忆，再翻面；根据熟悉程度安排下一次复习。</p>
+              <p id="reviewSubtitle">先回忆，再翻面；也可以切换到“看中文拼英文”练习拼写。</p>
             </div>
             <div class="heading-actions">
               <button id="reviewDueBtn" class="btn btn-secondary active" type="button"><svg class="icon"><use href="#i-calendar"></use></svg>按计划复习</button>
               <button id="reviewAllBtn" class="btn btn-secondary" type="button"><svg class="icon"><use href="#i-shuffle"></use></svg>随机复习全部</button>
+              <button id="reviewSpellBtn" class="btn btn-secondary" type="button"><svg class="icon"><use href="#i-edit"></use></svg>看中文拼英文</button>
             </div>
           </div>
           <div id="reviewStage" class="review-stage" aria-live="polite"></div>
