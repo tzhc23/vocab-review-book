@@ -794,3 +794,6 @@ kbd { display: inline-block; min-width: 23px; padding: 1px 6px; border: 1px soli
   .reading-history-panel { padding: 18px 15px; border-radius: 19px; }
   .reading-history-list { grid-template-columns: 1fr; }
 }
+
+.reading-vocab-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 2px; }
+.reading-exam-tag { display: inline-flex; align-items: center; padding: 2px 6px; border-radius: 999px; color: #8a5511; background: var(--gold-soft); font-size: 9.5px; font-weight: 800; white-space: nowrap; }
