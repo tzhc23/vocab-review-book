@@ -1016,7 +1016,7 @@
       q: state.filters.q,
       status: state.filters.status,
       sort: state.filters.sort,
-      limit: '600',
+      limit: '1000',
     });
     if (state.filters.date) params.set('date', state.filters.date);
     try {
