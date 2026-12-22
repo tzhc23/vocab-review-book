@@ -32,6 +32,7 @@
     confirmAction: null,
     currentAudio: null,
     reviewMode: 'due',
+    reviewRequestSeq: 0,
     reviewQueue: [],
     reviewIndex: 0,
     reviewRevealed: false,
@@ -1460,7 +1461,8 @@
   }
 
   async function loadReviewQueue(mode = 'due') {
-    if (state.reviewLoading || !['due', 'all', 'spelling'].includes(mode)) return;
+    if (!['due', 'all', 'spelling'].includes(mode)) return;
+    const sequence = ++state.reviewRequestSeq;
     state.reviewMode = mode;
     state.reviewLoading = true;
     state.reviewLoaded = true;
@@ -1482,6 +1484,7 @@
         limit: mode === 'due' ? '40' : '30',
       });
       const data = await api(`/api/review/queue?${params.toString()}`);
+      if (sequence !== state.reviewRequestSeq) return;
       state.reviewQueue = data.words || [];
       state.reviewQueue.forEach((word) => state.wordCache.set(word.id, word));
       state.reviewLoading = false;
@@ -1499,6 +1502,7 @@
       }
       renderReview();
     } catch (error) {
+      if (sequence !== state.reviewRequestSeq) return;
       state.reviewLoading = false;
       if (error instanceof AuthError) return;
       state.reviewLoaded = false;
@@ -1837,7 +1841,7 @@
   }
 
   async function handleReviewMode(mode) {
-    if (!['due', 'all', 'spelling'].includes(mode) || state.reviewLoading) return;
+    if (!['due', 'all', 'spelling'].includes(mode)) return;
     await loadReviewQueue(mode);
   }
 
