@@ -719,3 +719,6 @@ kbd { display: inline-block; min-width: 23px; padding: 1px 6px; border: 1px soli
   .spelling-answer-line strong { font-size: 26px; }
   .model-analysis-grid { grid-template-columns: 1fr; }
 }
+
+.model-translation-text { font-family: var(--font-sans); font-size: 13px; line-height: 1.85; }
+.translation-block .report-block + .report-block { margin-top: 8px; }

@@ -59,6 +59,10 @@
       reportTab: 'overview',
       modelDraft: null,
       modelEssay: null,
+      originalTranslation: '',
+      originalTranslationSource: '',
+      originalTranslationBusy: false,
+      originalTranslationError: '',
     },
     loginBusy: false,
   };
@@ -296,6 +300,7 @@
     state.essays = {
       initialized: false, list: [], current: null, editorDate: todayString(),
       listLoading: false, listSeq: 0, loadSeq: 0, busy: false, dirty: false, reportTab: 'overview', modelDraft: null, modelEssay: null,
+      originalTranslation: '', originalTranslationSource: '', originalTranslationBusy: false, originalTranslationError: '',
     };
     state.spellingChecked = false; state.spellingCorrect = null; state.spellingAnswer = ''; state.spellingHint = false;
     $('#wordModal').classList.add('hidden');
@@ -2085,6 +2090,73 @@
     },
   };
 
+
+  const ESSAY_THEME_ZH = {
+    technology: {
+      intro: '这体现了科技在学习、工作和日常交流中日益重要的作用。',
+      point1: '科技能够通过快速获取信息和提供新的学习方式提高效率。',
+      example: '例如，学生可以利用网课和数字工具有效复习难点或完成小组任务。',
+      point2: '与此同时，明确的规则和自律对于防止分心和过度依赖至关重要。',
+      counter: '有人认为科技会带来成瘾、浅层思考或隐私风险。',
+      rebuttal: '这些风险确实存在，但它们需要更好的引导，而不是完全拒绝使用科技。',
+      conclusion: '科技应当服务而不是控制人，负责任地使用科技才是真正受益的关键。',
+    },
+    education: {
+      intro: '它涉及学生如何平衡知识学习、实践能力和个人成长。',
+      point1: '参加实践活动有助于学生把书本知识转化为真实能力，并学会承担责任。',
+      example: '例如，做兼职、参加志愿项目或在团队中合作的学生，都必须学会规划时间并有效沟通。',
+      point2: '支持性的学习环境也能鼓励学生独立思考并作出明智选择。',
+      counter: '有些人担心这些经历会占用学习时间。',
+      rebuttal: '然而，只要学生明确优先级、学校提供适当指导，这种风险是可以控制的。',
+      conclusion: '教育既要为考试做准备，也要为现实生活做准备。',
+    },
+    environment: {
+      intro: '它关系到个人习惯和公共政策如何保护自然环境。',
+      point1: '当日常的小行动变成长期习惯时，就能减少浪费并节约能源。',
+      example: '例如，使用环保袋、垃圾分类和乘坐公共交通都能减少污染并提高公众意识。',
+      point2: '与此同时，明确的政策和技术创新可以让绿色选择对每个人都更容易。',
+      counter: '有人认为个人行动太渺小，难以产生真正影响。',
+      rebuttal: '然而，社会变化始于千千万万个小选择，公共政策也只有得到公民支持才会有效。',
+      conclusion: '环境保护既需要个人责任，也需要集体行动。',
+    },
+    health: {
+      intro: '它与身体健康、心理健康和大学生的生活质量密切相关。',
+      point1: '健康习惯能够提高精力、专注力和抗压能力。',
+      example: '例如，规律运动、充足睡眠和均衡饮食可以帮助学生在课堂上保持专注并减轻焦虑。',
+      point2: '学校和家庭也有责任提供健康的环境和可靠的信息。',
+      counter: '有人认为健康完全是个人问题，不需要外部干预。',
+      rebuttal: '然而，个人选择会受到环境的强烈影响，因此合理的支持和规则是必要的。',
+      conclusion: '健康不仅是个人的目标，也是高效学习和幸福生活的基础。',
+    },
+    society: {
+      intro: '它反映了塑造现代社会的价值观、传统和人际关系。',
+      point1: '保护文化传统有助于人们理解自己的身份并建立归属感。',
+      example: '例如，博物馆、节日和社区活动能够把不同代际的人联系在一起，让历史鲜活起来。',
+      point2: '开放沟通和尊重差异在多元社会中同样重要。',
+      counter: '有些人担心传统做法可能与现代生活或个人自由发生冲突。',
+      rebuttal: '然而，传统并不意味着盲目模仿，它可以通过创造性转化和相互尊重保持生命力。',
+      conclusion: '一个健康的社会既需要文化自信，也需要开放包容的态度。',
+    },
+    career: {
+      intro: '它关系到个人选择、职业发展以及社会的健康成长。',
+      point1: '作出明智的经济选择有助于个人高效利用有限资源，并为未来责任做好准备。',
+      example: '例如，学会预算和评估工作机会的学生，毕业后能更好地适应独立生活。',
+      point2: '公平规则和长期思维对可持续发展同样必要。',
+      counter: '有些人只关注短期收益，而忽视可能的代价。',
+      rebuttal: '然而，真正的成功取决于眼前利益与长期稳定之间的平衡。',
+      conclusion: '个人和社会都应作出能够创造长期价值、负责任的选择。',
+    },
+    generic: {
+      intro: '它提出了一个现实问题：在不断变化的世界中，人们应如何作出平衡的决定。',
+      point1: '处理这一问题时，清晰的推理和责任感至关重要。',
+      example: '例如，我们不应盲目追随潮流，而应同时考虑眼前效果和长期后果。',
+      point2: '个人与机构之间的合作也能营造更有支持性的环境。',
+      counter: '有些人可能更倾向于简单极端的答案，因为那样似乎更容易遵循。',
+      rebuttal: '然而，现实生活十分复杂，平衡的方法通常能带来更可靠的结果。',
+      conclusion: '经过思考的选择，加上合理的规则和持续行动，才是回答这一问题的最佳方式。',
+    },
+  };
+
   const ESSAY_TITLE_STOPWORDS = new Set(['the', 'and', 'for', 'with', 'that', 'this', 'from', 'have', 'has', 'are', 'was', 'were', 'will', 'would', 'should', 'could', 'can', 'may', 'might', 'must', 'about', 'into', 'onto', 'your', 'their', 'our', 'you', 'they', 'them', 'how', 'why', 'what', 'when', 'where', 'which', 'who', 'whom', 'whose', 'more', 'most', 'than', 'not', 'but', 'its', 'his', 'her', 'does', 'did', 'doing', 'being', 'been', 'people', 'person']);
 
   function detectEssayTheme(title) {
@@ -2186,6 +2258,16 @@
       `Admittedly, ${theme.counter} ${theme.rebuttal} In conclusion, ${theme.conclusion}`,
     ];
     const essay = paragraphs.join('\n\n');
+    const zh = ESSAY_THEME_ZH[key] || ESSAY_THEME_ZH.generic;
+    const openingZh = isEnglishTitle
+      ? `“${cleanTitle}”这一问题在大学生中引起广泛讨论。有人支持这一观点，也有人表示怀疑。`
+      : '这道作文题目所反映的问题在大学生中引起广泛讨论。有人支持这一观点，也有人表示怀疑。';
+    const paragraphsZh = [
+      `${openingZh}${stance.zh}${zh.intro}`,
+      `首先，${zh.point1}${zh.example}此外，${zh.point2}`,
+      `诚然，${zh.counter}然而，${zh.rebuttal}总之，${zh.conclusion}`,
+    ];
+    const essayZh = paragraphsZh.join('\n\n');
     return {
       title: cleanTitle,
       themeKey: key,
@@ -2203,6 +2285,8 @@
       vocab: theme.vocab,
       paragraphs,
       essay,
+      paragraphsZh,
+      essayZh,
       wordCount: countEnglishWords(essay),
       guidance: userContent && countEnglishWords(userContent) >= 12
         ? '范文是独立成文的参考稿，已经参考你正文呈现的主题方向；考试时请把例子替换为贴合题目和自身经历的内容，不要整篇照抄。'
@@ -2210,12 +2294,141 @@
     };
   }
 
+  function decodeHtmlEntities(value) {
+    const area = document.createElement('textarea');
+    area.innerHTML = String(value || '');
+    return area.value;
+  }
+
+  function splitTranslationChunks(paragraph, maxChars = 420) {
+    const text = String(paragraph || '').trim();
+    if (!text) return [];
+    if (text.length <= maxChars) return [text];
+    const sentences = text.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [text];
+    const chunks = [];
+    let current = '';
+    for (let sentence of sentences) {
+      sentence = sentence.trim();
+      if (!sentence) continue;
+      if (sentence.length > maxChars) {
+        if (current) { chunks.push(current); current = ''; }
+        let rest = sentence;
+        while (rest.length > maxChars) {
+          let cut = rest.lastIndexOf(' ', maxChars);
+          if (cut < maxChars * 0.55) cut = rest.lastIndexOf(',', maxChars);
+          if (cut < maxChars * 0.55) cut = maxChars;
+          chunks.push(rest.slice(0, cut + 1).trim());
+          rest = rest.slice(cut + 1).trim();
+        }
+        if (rest) current = rest;
+      } else if ((current + ' ' + sentence).trim().length <= maxChars) {
+        current = (current + ' ' + sentence).trim();
+      } else {
+        if (current) chunks.push(current);
+        current = sentence;
+      }
+    }
+    if (current) chunks.push(current);
+    return chunks;
+  }
+
+  async function translateEnglishToChinese(text) {
+    const paragraphs = String(text || '').split(/\r?\n+/).map((item) => item.trim()).filter(Boolean);
+    if (!paragraphs.length) throw new Error('没有可翻译的英文内容');
+    const translatedParagraphs = [];
+    for (const paragraph of paragraphs) {
+      const chunks = splitTranslationChunks(paragraph, 420);
+      const parts = [];
+      for (const chunk of chunks) {
+        const params = new URLSearchParams({ q: chunk, langpair: 'en|zh-CN' });
+        const response = await fetch(`https://api.mymemory.translated.net/get?${params.toString()}`, {
+          signal: AbortSignal.timeout(20000),
+        });
+        if (!response.ok) throw new Error(`翻译服务请求失败（${response.status}）`);
+        const data = await response.json();
+        const translated = decodeHtmlEntities(String(data?.responseData?.translatedText || '').trim());
+        if (!translated || /MYMEMORY WARNING|QUERY LENGTH LIMIT|INVALID/i.test(translated)) {
+          throw new Error('在线翻译暂时不可用，请稍后重试');
+        }
+        parts.push(translated);
+        await new Promise((resolve) => window.setTimeout(resolve, 180));
+      }
+      translatedParagraphs.push(parts.join(''));
+    }
+    return translatedParagraphs.join('\n\n');
+  }
+
+  function essayTranslationHtml(essay) {
+    const currentContent = String($('#essayContent')?.value || essay?.content || '').trim();
+    const model = state.essays.modelEssay || state.essays.modelDraft || (essay ? generateModelEssay(essay.title || '', currentContent) : null);
+    const modelZh = model?.essayZh || '';
+    const hasTranslation = Boolean(state.essays.originalTranslation && state.essays.originalTranslationSource === currentContent);
+    let originalHtml = '';
+    if (state.essays.originalTranslationBusy) {
+      originalHtml = '<div class="report-loading"><span class="mini-spinner"></span><span>正在把原作文翻译成中文…</span></div>';
+    } else if (hasTranslation) {
+      const paragraphs = state.essays.originalTranslation.split(/\n+/).filter(Boolean).map((item) => `<p>${esc(item)}</p>`).join('');
+      originalHtml = `<div class="report-text model-essay-text model-translation-text">${paragraphs}</div>
+        <div class="report-actions">
+          <button class="btn btn-primary" type="button" data-action="copy-essay" data-field="originalTranslation">${icon('copy')}复制原作文翻译</button>
+          <button class="btn btn-secondary" type="button" data-action="translate-original-essay">${icon('refresh')}重新翻译</button>
+        </div>`;
+    } else {
+      originalHtml = `${state.essays.originalTranslationError ? `<p class="report-note warning">${esc(state.essays.originalTranslationError)}</p>` : '<p class="report-note">点击下方按钮，将当前原作文翻译为中文；长文会自动分段翻译。</p>'}
+        <div class="report-actions"><button class="btn btn-primary" type="button" data-action="translate-original-essay">${icon('link')}翻译原作文</button></div>`;
+    }
+    const modelParagraphs = String(modelZh).split(/\n+/).filter(Boolean).map((item) => `<p>${esc(item)}</p>`).join('');
+    return `<div class="translation-block">
+      <div class="report-block">
+        <p class="report-subtitle">${icon('file')}原作文中文翻译</p>
+        ${originalHtml}
+      </div>
+      <div class="report-block">
+        <p class="report-subtitle">${icon('spark')}范文中文翻译</p>
+        <div class="report-text model-essay-text model-translation-text">${modelParagraphs || '<p>暂无范文翻译。</p>'}</div>
+        <div class="report-actions"><button class="btn btn-secondary" type="button" data-action="copy-essay" data-field="modelEssayZh">${icon('copy')}复制范文翻译</button></div>
+      </div>
+    </div>`;
+  }
+
+  async function translateOriginalEssay(force = false) {
+    const essay = state.essays.current;
+    const content = String($('#essayContent')?.value || essay?.content || '').trim();
+    if (!content) {
+      toast('请先输入英语作文正文', 'error');
+      return;
+    }
+    if (!force && state.essays.originalTranslation && state.essays.originalTranslationSource === content) return;
+    if (state.essays.originalTranslationBusy) return;
+    state.essays.originalTranslationBusy = true;
+    state.essays.originalTranslationError = '';
+    renderEssayReport(state.essays.current);
+    try {
+      const translated = await translateEnglishToChinese(content);
+      state.essays.originalTranslation = translated;
+      state.essays.originalTranslationSource = content;
+      state.essays.originalTranslationBusy = false;
+      state.essays.originalTranslationError = '';
+      renderEssayReport(state.essays.current);
+      toast('原作文已翻译成中文', 'success', 3000);
+    } catch (error) {
+      state.essays.originalTranslationBusy = false;
+      state.essays.originalTranslationError = error.name === 'TimeoutError' || error.name === 'AbortError'
+        ? '在线翻译超时，请检查网络后重试。'
+        : (error.message || '在线翻译暂时不可用，请稍后重试。');
+      renderEssayReport(state.essays.current);
+      toast(state.essays.originalTranslationError, 'warning', 5200);
+    }
+  }
+
+
   function essayModelHtml(model) {
     if (!model) return '';
     const keywordText = model.keywords?.length ? model.keywords.join(' · ') : '根据题目概括';
     const outlineHtml = model.outline.map((item) => `<li><strong>${esc(item.stage)}：</strong>${esc(item.detail)}<br><span class="mini-en">句型：${esc(item.starter)}</span></li>`).join('');
     const vocabHtml = model.vocab.map((item) => `<span class="model-vocab-chip">${esc(item.en)} · ${esc(item.zh)}</span>`).join('');
     const paragraphHtml = model.paragraphs.map((paragraph) => `<p>${esc(paragraph)}</p>`).join('');
+    const paragraphZhHtml = (model.paragraphsZh || []).map((paragraph) => `<p>${esc(paragraph)}</p>`).join('');
     return `<div class="model-analysis-grid">
       <article class="model-analysis-card"><span>主题方向</span><strong>${esc(model.themeLabel)}</strong><p>${esc(model.angleZh)}</p></article>
       <article class="model-analysis-card"><span>写作任务</span><strong>${esc(model.taskType)}</strong><p>关键词：${esc(keywordText)}</p></article>
@@ -2230,7 +2443,12 @@
       <div class="report-text model-essay-text">${paragraphHtml}</div>
       <div class="report-actions">
         <button class="btn btn-primary" type="button" data-action="copy-essay" data-field="modelEssay">${icon('copy')}复制范文</button>
+        <button class="btn btn-secondary" type="button" data-action="copy-essay" data-field="modelEssayZh">${icon('copy')}复制范文翻译</button>
       </div>
+    </div>
+    <div class="report-block">
+      <p class="report-subtitle">${icon('link')}范文中文翻译</p>
+      <div class="report-text model-essay-text model-translation-text">${paragraphZhHtml}</div>
     </div>
     <div class="report-block">
       <p class="report-subtitle">${icon('check-circle')}亮点表达</p>
@@ -2276,6 +2494,10 @@
     state.essays.reportTab = 'overview';
     state.essays.modelDraft = null;
     state.essays.modelEssay = null;
+    state.essays.originalTranslation = '';
+    state.essays.originalTranslationSource = '';
+    state.essays.originalTranslationBusy = false;
+    state.essays.originalTranslationError = '';
     $('#essayDate').value = dateValue;
     $('#essayTitle').value = '';
     $('#essayContent').value = '';
@@ -2295,6 +2517,10 @@
     state.essays.reportTab = 'overview';
     state.essays.modelDraft = null;
     state.essays.modelEssay = generateModelEssay(essay.title || '', essay.content || '');
+    state.essays.originalTranslation = '';
+    state.essays.originalTranslationSource = '';
+    state.essays.originalTranslationBusy = false;
+    state.essays.originalTranslationError = '';
     $('#essayDate').value = essay.entryDate;
     $('#essayTitle').value = essay.title || '';
     $('#essayContent').value = essay.content || '';
@@ -2582,6 +2808,8 @@
       tabHtml = essayRevisedHtml(essay, feedback);
     } else if (activeTab === 'model') {
       tabHtml = essayModelHtml(modelEssay);
+    } else if (activeTab === 'translation') {
+      tabHtml = essayTranslationHtml(essay);
     } else {
       tabHtml = essayOverviewHtml(feedback);
     }
@@ -2607,6 +2835,7 @@
       <button class="report-tab ${activeTab === 'corrected' ? 'active' : ''}" type="button" data-action="essay-tab" data-tab="corrected">纠错稿</button>
       <button class="report-tab ${activeTab === 'revised' ? 'active' : ''}" type="button" data-action="essay-tab" data-tab="revised">润色稿</button>
       <button class="report-tab ${activeTab === 'model' ? 'active' : ''}" type="button" data-action="essay-tab" data-tab="model">审题范文</button>
+      <button class="report-tab ${activeTab === 'translation' ? 'active' : ''}" type="button" data-action="essay-tab" data-tab="translation">中文翻译</button>
     </div>
     <div class="report-tab-panel">
       ${tabHtml}
@@ -2620,11 +2849,15 @@
   async function handleCopyEssay(field) {
     const essay = state.essays.current;
     const isModel = field === 'modelEssay';
-    if (!essay && !isModel) return;
+    const isModelZh = field === 'modelEssayZh';
+    const isOriginalTranslation = field === 'originalTranslation';
+    if (!essay && !isModel && !isModelZh) return;
     const isCorrected = field === 'correctedText';
-    const text = isModel
-      ? (state.essays.modelEssay?.essay || state.essays.modelDraft?.essay || '')
-      : (isCorrected ? (essay.correctedText || essay.feedback?.correctedText || '') : (essay.revisedText || essay.feedback?.revisedText || ''));
+    let text = '';
+    if (isModel) text = state.essays.modelEssay?.essay || state.essays.modelDraft?.essay || '';
+    else if (isModelZh) text = state.essays.modelEssay?.essayZh || state.essays.modelDraft?.essayZh || '';
+    else if (isOriginalTranslation) text = state.essays.originalTranslation || '';
+    else text = isCorrected ? (essay.correctedText || essay.feedback?.correctedText || '') : (essay.revisedText || essay.feedback?.revisedText || '');
     if (!text) {
       toast('没有可复制的内容', 'warning');
       return;
@@ -2649,7 +2882,7 @@
       try { copied = document.execCommand('copy'); } catch { copied = false; }
       helper.remove();
     }
-    const label = isModel ? '题目范文已复制' : (isCorrected ? '纠错稿已复制' : '润色稿已复制');
+    const label = isModel ? '题目范文已复制' : (isModelZh ? '范文翻译已复制' : (isOriginalTranslation ? '原作文翻译已复制' : (isCorrected ? '纠错稿已复制' : '润色稿已复制')));
     toast(copied ? label : '浏览器阻止了复制，请手动选择文本', copied ? 'success' : 'warning');
   }
 
@@ -2829,6 +3062,12 @@
           const scrollTop = reportCard ? reportCard.scrollTop : 0;
           renderEssayReport(state.essays.current);
           if (reportCard) reportCard.scrollTop = scrollTop;
+          if (state.essays.reportTab === 'translation') {
+            const content = String($('#essayContent')?.value || state.essays.current.content || '').trim();
+            if (content && state.essays.originalTranslationSource !== content && !state.essays.originalTranslationBusy) {
+              translateOriginalEssay();
+            }
+          }
         }
         break;
       case 'open-essay':
@@ -2836,6 +3075,9 @@
         break;
       case 'copy-essay':
         await handleCopyEssay(element.dataset.field);
+        break;
+      case 'translate-original-essay':
+        await translateOriginalEssay(true);
         break;
       case 'essay-regrade':
         $('#essayForm').requestSubmit();
@@ -2969,7 +3211,11 @@
     $('#essayTitle').addEventListener('input', handleEssayTitleInput);
     $('#essayContent').addEventListener('input', () => {
       updateEssayWordCount();
+      state.essays.originalTranslation = '';
+      state.essays.originalTranslationSource = '';
+      state.essays.originalTranslationError = '';
       markEssayDirty();
+      if (state.essays.current && state.essays.reportTab === 'translation') renderEssayReport(state.essays.current);
     });
     $('#essayContent').addEventListener('keydown', (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
