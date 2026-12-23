@@ -389,6 +389,7 @@
               </div>
               <div class="essay-form-actions reading-actions">
                 <button id="readingAnalyzeBtn" class="btn btn-primary btn-large" type="button"><svg class="icon"><use href="#i-spark"></use></svg><span id="readingAnalyzeBtnText">开始理解文章</span></button>
+                <button id="readingSaveBtn" class="btn btn-secondary btn-large" type="button" data-action="reading-save" disabled><svg class="icon"><use href="#i-check-circle"></use></svg><span id="readingSaveBtnText">确认保存</span></button>
                 <button id="readingClearBtn" class="btn btn-secondary btn-large" type="button"><svg class="icon"><use href="#i-trash"></use></svg>清空</button>
               </div>
               <div id="readingProgress" class="lookup-progress hidden" role="status" aria-live="polite">
@@ -411,7 +412,7 @@
               <div>
                 <span class="step-label">03 · 存档</span>
                 <h2>已保存的精读文章</h2>
-                <p>分析完成后会自动保存到当前浏览器，点击历史记录即可重新查看之前的分析结果。</p>
+                <p id="readingHistoryHint">点击「确认保存」后会把文章和分析结果保存到云端；手机和电脑登录同一账号即可查看。</p>
               </div>
               <div class="reading-history-head-actions">
                 <span id="readingHistoryCount" class="count-pill">0 篇</span>

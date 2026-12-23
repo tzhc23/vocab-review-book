@@ -55,6 +55,9 @@
       history: [],
       activeId: null,
       historyLoaded: false,
+      cloudLoaded: false,
+      cloudAvailable: null,
+      saveState: 'unsaved',
     },
     essays: {
       initialized: false,
@@ -307,7 +310,7 @@
     state.enrichResult = { successCount: 0, failed: [], message: '', kind: '' };
     state.modalWordId = null;
     state.modalWord = null;
-    state.reading = { analysis: null, busy: false, tab: 'structure', error: '', history: [], activeId: null, historyLoaded: false };
+    state.reading = { analysis: null, busy: false, tab: 'structure', error: '', history: [], activeId: null, historyLoaded: false, cloudLoaded: false, cloudAvailable: null, saveState: 'unsaved' };
     state.essays = {
       initialized: false, list: [], current: null, editorDate: todayString(),
       listLoading: false, listSeq: 0, loadSeq: 0, busy: false, dirty: false, reportTab: 'overview', modelDraft: null, modelEssay: null,
@@ -333,6 +336,7 @@
         loadLibrary();
       } else if (view === 'reading') {
         ensureReadingHistoryLoaded();
+        loadReadingHistoryFromCloud();
         updateReadingWordCount();
         renderReadingReport();
         renderReadingHistory();
@@ -3333,6 +3337,189 @@
   const READING_HISTORY_KEY = 'vocab_reading_history_v1';
   const READING_HISTORY_LIMIT = 30;
 
+  function updateReadingReportStatus() {
+    const status = $('#readingReportStatus');
+    if (!status) return;
+    if (state.reading.busy) { status.textContent = '分析中'; return; }
+    if (state.reading.error) { status.textContent = '分析失败'; return; }
+    if (!state.reading.analysis) { status.textContent = '等待分析'; return; }
+    const analysis = state.reading.analysis;
+    const words = Number(analysis.metrics?.wordCount || 0);
+    const inputText = String($('#readingInput')?.value || '').trim();
+    const analysisText = String(analysis.text || '').trim();
+    if (inputText && inputText !== analysisText) {
+      status.textContent = `已完成 · ${words} 词 · 文章已修改，请重新分析`;
+      return;
+    }
+    const saveLabel = state.reading.saveState === 'saved'
+      ? '已保存到云端'
+      : state.reading.saveState === 'local'
+        ? '仅保存本机'
+        : state.reading.saveState === 'saving'
+          ? '保存中'
+          : '未保存';
+    status.textContent = `已完成 · ${words} 词 · ${saveLabel}`;
+  }
+
+  async function loadReadingHistoryFromCloud() {
+    if (state.reading.cloudLoaded) return;
+    state.reading.cloudLoaded = true;
+    try {
+      const data = await api('/api/reading-articles?limit=50');
+      const cloudEntries = (Array.isArray(data.articles) ? data.articles : []).map((article) => ({
+        id: `cloud-${article.id}`,
+        cloudId: Number(article.id),
+        title: article.title || '未命名文章',
+        text: article.text || '',
+        createdAt: article.createdAt || new Date().toISOString(),
+        updatedAt: article.updatedAt || article.createdAt || new Date().toISOString(),
+        analysis: article.analysis || {},
+      }));
+      const cloudTexts = new Set(cloudEntries.map((entry) => String(entry.text || '').trim()));
+      const localOnly = state.reading.history.filter((entry) => !entry.cloudId && !cloudTexts.has(String(entry.text || '').trim()));
+      state.reading.history = [...cloudEntries, ...localOnly];
+      state.reading.cloudAvailable = true;
+      renderReadingHistory();
+      let uploaded = 0;
+      for (const entry of localOnly) {
+        try {
+          const oldId = entry.id;
+          const saved = await api('/api/reading-articles', {
+            method: 'POST',
+            body: { title: entry.title, text: entry.text, analysis: entry.analysis },
+          });
+          entry.id = `cloud-${saved.id}`;
+          entry.cloudId = Number(saved.id);
+          entry.updatedAt = saved.updatedAt || entry.updatedAt;
+          entry.analysis = saved.analysis || entry.analysis;
+          if (state.reading.activeId === oldId) {
+            state.reading.activeId = entry.id;
+            state.reading.saveState = 'saved';
+          }
+          uploaded += 1;
+        } catch (error) {
+          if (error instanceof AuthError) break;
+        }
+      }
+      if (uploaded) {
+        persistReadingHistory();
+        renderReadingHistory();
+        renderReadingReport();
+      }
+    } catch (error) {
+      state.reading.cloudAvailable = false;
+      renderReadingHistory();
+    }
+  }
+
+  function updateReadingSaveButton() {
+    const button = $('#readingSaveBtn');
+    const label = $('#readingSaveBtnText');
+    if (!button) return;
+    const saveState = state.reading.saveState || 'unsaved';
+    const inputText = String($('#readingInput')?.value || '').trim();
+    const analysisText = String(state.reading.analysis?.text || '').trim();
+    const changedAfterAnalysis = Boolean(state.reading.analysis) && inputText !== analysisText;
+    button.disabled = !state.reading.analysis
+      || state.reading.busy
+      || Boolean(state.reading.error)
+      || changedAfterAnalysis
+      || saveState === 'saved'
+      || saveState === 'saving';
+    if (label) {
+      label.textContent = saveState === 'saving'
+        ? '正在保存…'
+        : changedAfterAnalysis
+          ? '请重新分析'
+          : saveState === 'saved'
+            ? '已保存'
+            : saveState === 'local'
+              ? '保存到云端'
+              : '确认保存';
+    }
+  }
+
+  async function syncReadingEntryToCloud(entry) {
+    if (!entry || !entry.analysis) throw new Error('没有可保存的文章');
+    if (entry.cloudId) {
+      const saved = await api(`/api/reading-articles/${entry.cloudId}`, {
+        method: 'PUT',
+        body: { title: entry.title, text: entry.text, analysis: entry.analysis },
+      });
+      entry.updatedAt = saved.updatedAt || new Date().toISOString();
+      entry.analysis = saved.analysis || entry.analysis;
+    } else {
+      const saved = await api('/api/reading-articles', {
+        method: 'POST',
+        body: { title: entry.title, text: entry.text, analysis: entry.analysis },
+      });
+      const oldId = entry.id;
+      entry.id = `cloud-${saved.id}`;
+      entry.cloudId = Number(saved.id);
+      entry.updatedAt = saved.updatedAt || new Date().toISOString();
+      entry.analysis = saved.analysis || entry.analysis;
+      if (state.reading.activeId === oldId) state.reading.activeId = entry.id;
+    }
+    state.reading.cloudAvailable = true;
+    return entry;
+  }
+
+  async function saveCurrentReadingArticle() {
+    if (state.reading.busy || !state.reading.analysis) return;
+    const analysis = state.reading.analysis;
+    const title = String($('#readingTitle')?.value || analysis.title || '').trim() || '未命名文章';
+    analysis.title = title;
+    state.reading.saveState = 'saving';
+    updateReadingSaveButton();
+    updateReadingReportStatus();
+    try {
+      const saved = await api('/api/reading-articles', {
+        method: 'POST',
+        body: { title, text: analysis.text, analysis },
+      });
+      const entry = {
+        id: `cloud-${saved.id}`,
+        cloudId: Number(saved.id),
+        title: saved.title || title,
+        text: saved.text || analysis.text,
+        createdAt: saved.createdAt || new Date().toISOString(),
+        updatedAt: saved.updatedAt || new Date().toISOString(),
+        analysis: saved.analysis || analysis,
+      };
+      state.reading.history = state.reading.history.filter((item) =>
+        Number(item.cloudId) !== entry.cloudId && String(item.text || '').trim() !== String(entry.text || '').trim()
+      );
+      state.reading.history.unshift(entry);
+      state.reading.activeId = entry.id;
+      state.reading.analysis = entry.analysis;
+      state.reading.cloudAvailable = true;
+      state.reading.cloudLoaded = true;
+      state.reading.saveState = 'saved';
+      persistReadingHistory();
+      updateReadingSaveButton();
+      renderReadingReport();
+      renderReadingHistory();
+      toast('已保存到云端，手机和电脑登录后均可查看', 'success', 4600);
+    } catch (error) {
+      if (error instanceof AuthError) {
+        state.reading.saveState = 'unsaved';
+        updateReadingSaveButton();
+        updateReadingReportStatus();
+        return;
+      }
+      const localEntry = saveReadingAnalysisToHistory(analysis);
+      state.reading.activeId = localEntry.id;
+      state.reading.saveState = 'local';
+      state.reading.cloudAvailable = false;
+      persistReadingHistory();
+      updateReadingSaveButton();
+      renderReadingReport();
+      renderReadingHistory();
+      toast('已保存到本机；云端同步接口暂时不可用，请稍后点击「保存到云端」重试', 'warning', 6200);
+    }
+  }
+
+
   function loadReadingHistoryFromStorage() {
     try {
       const raw = JSON.parse(localStorage.getItem(READING_HISTORY_KEY) || '[]');
@@ -3374,6 +3561,7 @@
     const id = existing?.id || `r-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     const entry = {
       id,
+      cloudId: existing?.cloudId || null,
       title: String(analysis.title || '未命名文章').trim() || '未命名文章',
       text,
       createdAt: existing?.createdAt || now,
@@ -3401,8 +3589,9 @@
     if (count) count.textContent = `${history.length} 篇`;
     const retranslateAll = $('#readingRetranslateAllBtn');
     if (retranslateAll) retranslateAll.disabled = history.length === 0 || state.reading.busy;
+    updateReadingSaveButton();
     if (!history.length) {
-      list.innerHTML = '<div class="reading-history-empty">还没有保存的文章。粘贴文章并完成一次分析后，这里会自动保存历史记录。</div>';
+      list.innerHTML = '<div class="reading-history-empty">还没有已保存的文章。完成文章分析后，点击上方「确认保存」，手机和电脑即可同步查看。</div>';
       return;
     }
     list.innerHTML = history.map((entry) => {
@@ -3412,7 +3601,7 @@
       return `<article class="reading-history-item${active}">
         <div class="reading-history-info">
           <h3>${esc(entry.title || '未命名文章')}</h3>
-          <p class="reading-history-meta">${esc(formatEssayUpdatedAt(entry.updatedAt) || '刚刚')} · ${Number(metrics.wordCount || 0)} 词 · ${Number(metrics.paragraphCount || 0)} 段 · ${esc(metrics.difficulty || '')}</p>
+          <p class="reading-history-meta">${esc(formatEssayUpdatedAt(entry.updatedAt) || '刚刚')} · ${Number(metrics.wordCount || 0)} 词 · ${Number(metrics.paragraphCount || 0)} 段 · ${esc(metrics.difficulty || '')} · ${entry.cloudId ? '云端同步' : '仅本机'}</p>
           <p class="reading-history-excerpt">${esc(excerpt)}${String(entry.text || '').length > 150 ? '…' : ''}</p>
         </div>
         <div class="reading-history-actions">
@@ -3454,6 +3643,7 @@
     state.reading.tab = 'structure';
     state.reading.error = '';
     state.reading.busy = false;
+    state.reading.saveState = entry.cloudId ? 'saved' : 'local';
     updateReadingWordCount();
     renderReadingReport();
     renderReadingHistory();
@@ -3469,14 +3659,27 @@
     if (!entry) return;
     openConfirm({
       title: `确认删除《${entry.title || '未命名文章'}》？`,
-      message: '删除后这篇已保存的精读文章和分析结果会从当前浏览器移除，无法恢复。',
+      message: entry.cloudId
+        ? '删除后会同时移除云端和本机保存的这篇文章及分析结果，其他设备也将无法再查看，且无法恢复。'
+        : '删除后这篇保存在本机的文章和分析结果会被移除，无法恢复。',
       confirmLabel: '确认删除',
       action: async () => {
+        if (entry.cloudId) {
+          try {
+            await api(`/api/reading-articles/${entry.cloudId}`, { method: 'DELETE' });
+          } catch (error) {
+            if (error.status !== 404) throw error;
+          }
+        }
         state.reading.history = state.reading.history.filter((item) => item.id !== id);
-        if (state.reading.activeId === id) state.reading.activeId = null;
+        if (state.reading.activeId === id) {
+          state.reading.activeId = null;
+          state.reading.saveState = 'unsaved';
+        }
         persistReadingHistory();
         renderReadingHistory();
-        toast('已删除这篇精读文章', 'success');
+        renderReadingReport();
+        toast(entry.cloudId ? '已从云端和本机删除这篇精读文章' : '已删除这篇本机精读文章', 'success');
       },
     });
   }
@@ -3537,11 +3740,25 @@
       state.reading.activeId = entry.id;
       state.reading.tab = 'translation';
       state.reading.error = '';
+      let cloudFailed = false;
+      if (state.reading.cloudAvailable !== false || entry.cloudId) {
+        try {
+          await syncReadingEntryToCloud(entry);
+        } catch (error) {
+          cloudFailed = true;
+        }
+      }
+      if (state.reading.activeId === entry.id) {
+        state.reading.saveState = cloudFailed ? 'local' : (entry.cloudId ? 'saved' : 'local');
+      }
       persistReadingHistory();
       state.reading.busy = false;
       setReadingBusy(false);
       renderReadingHistory();
-      toast(result.failed ? `《${entry.title || '未命名文章'}》已重新翻译，但有 ${result.failed} 处暂未成功` : `《${entry.title || '未命名文章'}》已重新翻译为简体中文`, result.failed ? 'warning' : 'success', 4200);
+      const baseMessage = result.failed
+        ? `《${entry.title || '未命名文章'}》已重新翻译，但有 ${result.failed} 处暂未成功`
+        : `《${entry.title || '未命名文章'}》已重新翻译为简体中文`;
+      toast(cloudFailed ? `${baseMessage}；云端同步失败，已保存到本机` : baseMessage, (result.failed || cloudFailed) ? 'warning' : 'success', 4600);
     } catch (error) {
       state.reading.busy = false;
       state.reading.error = error.message || '重新翻译失败，请稍后重试';
@@ -3565,6 +3782,7 @@
     try {
       const result = await retranslateReadingAnalysis(state.reading.analysis);
       state.reading.analysis = result.analysis;
+      state.reading.saveState = 'unsaved';
       state.reading.busy = false;
       setReadingBusy(false);
       toast(result.failed ? `已重新翻译，但有 ${result.failed} 处暂未成功` : '当前文章已重新翻译为简体中文', result.failed ? 'warning' : 'success', 4200);
@@ -3593,6 +3811,7 @@
     renderReadingReport();
     let failed = 0;
     let translatedCount = 0;
+    let cloudFailed = 0;
     try {
       for (let index = 0; index < entries.length; index += 1) {
         const entry = entries[index];
@@ -3606,6 +3825,18 @@
           entry.updatedAt = new Date().toISOString();
           failed += result.failed;
           translatedCount += 1;
+          let entryCloudFailed = false;
+          if (state.reading.cloudAvailable !== false || entry.cloudId) {
+            try {
+              await syncReadingEntryToCloud(entry);
+            } catch (error) {
+              entryCloudFailed = true;
+              cloudFailed += 1;
+            }
+          }
+          if (state.reading.activeId === entry.id) {
+            state.reading.saveState = entryCloudFailed ? 'local' : (entry.cloudId ? 'saved' : 'local');
+          }
           persistReadingHistory();
           renderReadingHistory();
         } catch (error) {
@@ -3618,7 +3849,10 @@
       state.reading.busy = false;
       setReadingBusy(false);
       renderReadingHistory();
-      toast(failed ? `已重译 ${translatedCount} 篇，仍有 ${failed} 处翻译未成功` : `已重新翻译全部 ${entries.length} 篇已保存文章`, failed ? 'warning' : 'success', 4800);
+      const allMessage = failed
+        ? `已重译 ${translatedCount} 篇，仍有 ${failed} 处翻译未成功`
+        : `已重新翻译全部 ${entries.length} 篇已保存文章`;
+      toast(cloudFailed ? `${allMessage}；其中 ${cloudFailed} 篇暂未同步到云端` : allMessage, (failed || cloudFailed) ? 'warning' : 'success', 5200);
     } catch (error) {
       state.reading.busy = false;
       state.reading.error = error.message || '批量重新翻译失败';
@@ -3651,6 +3885,7 @@
     if (progressText && message) progressText.textContent = message;
     const retranslateAll = $('#readingRetranslateAllBtn');
     if (retranslateAll) retranslateAll.disabled = busy || !state.reading.history.length;
+    updateReadingSaveButton();
     if (!busy) renderReadingReport();
   }
 
@@ -3663,8 +3898,11 @@
       $('#readingInput')?.focus();
       return;
     }
-    setReadingBusy(true, '正在梳理文章结构、提取观点句和复杂句…');
+    state.reading.analysis = null;
+    state.reading.activeId = null;
+    state.reading.saveState = 'unsaved';
     state.reading.error = '';
+    setReadingBusy(true, '正在梳理文章结构、提取观点句和复杂句…');
     try {
       const analysis = readingAnalyzeText(title, text);
       const items = [
@@ -3687,9 +3925,10 @@
       state.reading.analysis = analysis;
       state.reading.tab = 'structure';
       state.reading.error = '';
-      saveReadingAnalysisToHistory(analysis);
+      state.reading.activeId = null;
+      state.reading.saveState = 'unsaved';
       renderReadingReport();
-      toast('文章分析完成，已生成观点句、复杂句、结构脉络、词汇和翻译', 'success', 4800);
+      toast('文章分析完成；请检查结果后点击「确认保存」，保存后才能跨设备同步', 'success', 5200);
     } catch (error) {
       state.reading.error = error.message || '文章分析失败，请稍后重试';
       renderReadingReport();
@@ -3709,6 +3948,7 @@
     state.reading.tab = 'structure';
     state.reading.error = '';
     state.reading.activeId = null;
+    state.reading.saveState = 'unsaved';
     updateReadingWordCount();
     setReadingBusy(false);
     renderReadingReport();
@@ -3818,6 +4058,7 @@
     const report = $('#readingReport');
     const status = $('#readingReportStatus');
     if (!report || !status) return;
+    updateReadingSaveButton();
     if (state.reading.busy) {
       status.className = 'count-pill';
       status.textContent = '分析中';
@@ -3838,7 +4079,7 @@
       return;
     }
     status.className = 'count-pill';
-    status.textContent = `已完成 · ${analysis.metrics.wordCount} 词`;
+    updateReadingReportStatus();
     const tab = state.reading.tab || 'structure';
     const tabs = [
       ['structure', '结构脉络'], ['opinions', '观点句'], ['complex', '复杂句'], ['vocab', '重点词汇'], ['translation', '全文翻译'],
@@ -4007,6 +4248,9 @@
       case 'reading-retry':
         await handleReadingAnalyze();
         break;
+      case 'reading-save':
+        await saveCurrentReadingArticle();
+        break;
       case 'reading-open':
         openReadingHistoryEntry(element.dataset.readingId);
         break;
@@ -4152,11 +4396,17 @@
 
     $('#readingInput').addEventListener('input', () => {
       state.reading.activeId = null;
+      if (state.reading.analysis) state.reading.saveState = 'unsaved';
       updateReadingWordCount();
+      updateReadingSaveButton();
+      updateReadingReportStatus();
       renderReadingHistory();
     });
     $('#readingTitle').addEventListener('input', () => {
       state.reading.activeId = null;
+      if (state.reading.analysis) state.reading.saveState = 'unsaved';
+      updateReadingSaveButton();
+      updateReadingReportStatus();
       renderReadingHistory();
     });
     $('#readingInput').addEventListener('keydown', (event) => {
